@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22", "24", "26"] # engines.node is >=22
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          cache: true
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      # Includes the workerd tests and the size limit per import.
+      - run: pnpm test
+      # The examples of the guide are the tested ones, and the skill for agents has every import.
+      - run: pnpm check:docs
+      - run: pnpm build
+      # Packs the packages, installs them outside the workspace and imports every export.
+      - run: pnpm check:packages

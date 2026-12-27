@@ -1,0 +1,3 @@
+sources sha256 bde40eaf9919cf96b3d7ed7853f0c88210e0feee49bb1b5aed26fe3d528c3202
+module sha256 1acf6c5769fcd250f4eb1749faa84fca99cb4904b49813ac2cc7b53c5c9eeb57, 5080 bytes
+rustc 1.98.0 (88d9e12ae 2026-08-18), wasm-opt version 133 (version_133)

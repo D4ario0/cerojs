@@ -1,0 +1,337 @@
+{
+  "name": "cerojs",
+  "version": "0.0.0",
+  "description": "Result, tagged errors and panics for TypeScript. Built for serverless, zero third-party dependencies.",
+  "license": "Apache-2.0",
+  "author": "D4ario0",
+  "files": [
+    "dist",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./barcode": "./src/barcode/index.ts",
+    "./barcode/ean.wasm": {
+      "types": "./src/_internal/reader/wasm.d.ts",
+      "default": "./src/_internal/wasm/ean-reader/module.wasm"
+    },
+    "./barcode/code128.wasm": {
+      "types": "./src/_internal/reader/wasm.d.ts",
+      "default": "./src/_internal/wasm/code128-reader/module.wasm"
+    },
+    "./browser/camera": "./src/browser/camera/index.ts",
+    "./browser/camera/react": "./src/browser/camera/react.ts",
+    "./browser/camera/vue": "./src/browser/camera/vue.ts",
+    "./browser/clipboard": "./src/browser/clipboard/index.ts",
+    "./browser/clipboard/react": "./src/browser/clipboard/react.ts",
+    "./browser/clipboard/vue": "./src/browser/clipboard/vue.ts",
+    "./browser/download": "./src/browser/download/index.ts",
+    "./browser/geolocation": "./src/browser/geolocation/index.ts",
+    "./browser/geolocation/react": "./src/browser/geolocation/react.ts",
+    "./browser/geolocation/vue": "./src/browser/geolocation/vue.ts",
+    "./browser/storage": "./src/browser/storage/index.ts",
+    "./browser/storage/react": "./src/browser/storage/react.ts",
+    "./browser/storage/vue": "./src/browser/storage/vue.ts",
+    "./browser/vibration": "./src/browser/vibration/index.ts",
+    "./browser/permissions": "./src/browser/permissions/index.ts",
+    "./browser/permissions/react": "./src/browser/permissions/react.ts",
+    "./browser/permissions/vue": "./src/browser/permissions/vue.ts",
+    "./browser/share": "./src/browser/share/index.ts",
+    "./crypto": "./src/crypto/index.ts",
+    "./crypto/jose": "./src/crypto/jose/index.ts",
+    "./crypto/pkcs12": "./src/crypto/pkcs12/index.ts",
+    "./crypto/x509": "./src/crypto/x509/index.ts",
+    "./state": "./src/state/index.ts",
+    "./state/ref/react": "./src/state/ref/react.ts",
+    "./state/ref/vue": "./src/state/ref/vue.ts",
+    "./encoding": "./src/encoding/index.ts",
+    "./http": "./src/http/index.ts",
+    "./logging": "./src/logging/index.ts",
+    "./logging/adapter/better-auth": "./src/logging/adapter/better-auth.ts",
+    "./logging/adapter/drizzle": "./src/logging/adapter/drizzle.ts",
+    "./logging/adapter/effect": "./src/logging/adapter/effect.ts",
+    "./logging/adapter/hono": "./src/logging/adapter/hono.ts",
+    "./logging/adapter/koa": "./src/logging/adapter/koa.ts",
+    "./logging/adapter/kysely": "./src/logging/adapter/kysely.ts",
+    "./logging/sink/otlp": "./src/logging/sink/otlp.ts",
+    "./logging/sink/sentry": "./src/logging/sink/sentry.ts",
+    "./net": "./src/net/index.ts",
+    "./net/dns/doh": "./src/net/dns/doh.ts",
+    "./net/dns/node": "./src/net/dns/node.ts",
+    "./qr": "./src/qr/index.ts",
+    "./qr/reader.wasm": {
+      "types": "./src/_internal/reader/wasm.d.ts",
+      "default": "./src/_internal/wasm/qr-reader/module.wasm"
+    },
+    "./stream": "./src/stream/index.ts",
+    "./testing": "./src/testing.ts",
+    "./time": {
+      "workerd": "./src/time/native.ts",
+      "temporal": "./src/time/native.ts",
+      "default": "./src/time/index.ts"
+    },
+    "./utils": "./src/utils/index.ts",
+    "./webhook": "./src/webhook.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./barcode": {
+        "types": "./dist/barcode/index.d.ts",
+        "default": "./dist/barcode/index.js"
+      },
+      "./barcode/ean.wasm": {
+        "types": "./dist/_internal/reader/wasm.d.ts",
+        "default": "./dist/_internal/wasm/ean-reader/module.wasm"
+      },
+      "./barcode/code128.wasm": {
+        "types": "./dist/_internal/reader/wasm.d.ts",
+        "default": "./dist/_internal/wasm/code128-reader/module.wasm"
+      },
+      "./browser/camera": {
+        "types": "./dist/browser/camera/index.d.ts",
+        "default": "./dist/browser/camera/index.js"
+      },
+      "./browser/camera/react": {
+        "types": "./dist/browser/camera/react.d.ts",
+        "default": "./dist/browser/camera/react.js"
+      },
+      "./browser/camera/vue": {
+        "types": "./dist/browser/camera/vue.d.ts",
+        "default": "./dist/browser/camera/vue.js"
+      },
+      "./browser/clipboard": {
+        "types": "./dist/browser/clipboard/index.d.ts",
+        "default": "./dist/browser/clipboard/index.js"
+      },
+      "./browser/clipboard/react": {
+        "types": "./dist/browser/clipboard/react.d.ts",
+        "default": "./dist/browser/clipboard/react.js"
+      },
+      "./browser/clipboard/vue": {
+        "types": "./dist/browser/clipboard/vue.d.ts",
+        "default": "./dist/browser/clipboard/vue.js"
+      },
+      "./browser/download": {
+        "types": "./dist/browser/download/index.d.ts",
+        "default": "./dist/browser/download/index.js"
+      },
+      "./browser/geolocation": {
+        "types": "./dist/browser/geolocation/index.d.ts",
+        "default": "./dist/browser/geolocation/index.js"
+      },
+      "./browser/geolocation/react": {
+        "types": "./dist/browser/geolocation/react.d.ts",
+        "default": "./dist/browser/geolocation/react.js"
+      },
+      "./browser/geolocation/vue": {
+        "types": "./dist/browser/geolocation/vue.d.ts",
+        "default": "./dist/browser/geolocation/vue.js"
+      },
+      "./browser/storage": {
+        "types": "./dist/browser/storage/index.d.ts",
+        "default": "./dist/browser/storage/index.js"
+      },
+      "./browser/storage/react": {
+        "types": "./dist/browser/storage/react.d.ts",
+        "default": "./dist/browser/storage/react.js"
+      },
+      "./browser/storage/vue": {
+        "types": "./dist/browser/storage/vue.d.ts",
+        "default": "./dist/browser/storage/vue.js"
+      },
+      "./browser/vibration": {
+        "types": "./dist/browser/vibration/index.d.ts",
+        "default": "./dist/browser/vibration/index.js"
+      },
+      "./browser/permissions": {
+        "types": "./dist/browser/permissions/index.d.ts",
+        "default": "./dist/browser/permissions/index.js"
+      },
+      "./browser/permissions/react": {
+        "types": "./dist/browser/permissions/react.d.ts",
+        "default": "./dist/browser/permissions/react.js"
+      },
+      "./browser/permissions/vue": {
+        "types": "./dist/browser/permissions/vue.d.ts",
+        "default": "./dist/browser/permissions/vue.js"
+      },
+      "./browser/share": {
+        "types": "./dist/browser/share/index.d.ts",
+        "default": "./dist/browser/share/index.js"
+      },
+      "./crypto": {
+        "types": "./dist/crypto/index.d.ts",
+        "default": "./dist/crypto/index.js"
+      },
+      "./crypto/jose": {
+        "types": "./dist/crypto/jose/index.d.ts",
+        "default": "./dist/crypto/jose/index.js"
+      },
+      "./crypto/pkcs12": {
+        "types": "./dist/crypto/pkcs12/index.d.ts",
+        "default": "./dist/crypto/pkcs12/index.js"
+      },
+      "./crypto/x509": {
+        "types": "./dist/crypto/x509/index.d.ts",
+        "default": "./dist/crypto/x509/index.js"
+      },
+      "./state": {
+        "types": "./dist/state/index.d.ts",
+        "default": "./dist/state/index.js"
+      },
+      "./state/ref/react": {
+        "types": "./dist/state/ref/react.d.ts",
+        "default": "./dist/state/ref/react.js"
+      },
+      "./state/ref/vue": {
+        "types": "./dist/state/ref/vue.d.ts",
+        "default": "./dist/state/ref/vue.js"
+      },
+      "./encoding": {
+        "types": "./dist/encoding/index.d.ts",
+        "default": "./dist/encoding/index.js"
+      },
+      "./http": {
+        "types": "./dist/http/index.d.ts",
+        "default": "./dist/http/index.js"
+      },
+      "./logging": {
+        "types": "./dist/logging/index.d.ts",
+        "default": "./dist/logging/index.js"
+      },
+      "./logging/adapter/better-auth": {
+        "types": "./dist/logging/adapter/better-auth.d.ts",
+        "default": "./dist/logging/adapter/better-auth.js"
+      },
+      "./logging/adapter/drizzle": {
+        "types": "./dist/logging/adapter/drizzle.d.ts",
+        "default": "./dist/logging/adapter/drizzle.js"
+      },
+      "./logging/adapter/effect": {
+        "types": "./dist/logging/adapter/effect.d.ts",
+        "default": "./dist/logging/adapter/effect.js"
+      },
+      "./logging/adapter/hono": {
+        "types": "./dist/logging/adapter/hono.d.ts",
+        "default": "./dist/logging/adapter/hono.js"
+      },
+      "./logging/adapter/koa": {
+        "types": "./dist/logging/adapter/koa.d.ts",
+        "default": "./dist/logging/adapter/koa.js"
+      },
+      "./logging/adapter/kysely": {
+        "types": "./dist/logging/adapter/kysely.d.ts",
+        "default": "./dist/logging/adapter/kysely.js"
+      },
+      "./logging/sink/otlp": {
+        "types": "./dist/logging/sink/otlp.d.ts",
+        "default": "./dist/logging/sink/otlp.js"
+      },
+      "./logging/sink/sentry": {
+        "types": "./dist/logging/sink/sentry.d.ts",
+        "default": "./dist/logging/sink/sentry.js"
+      },
+      "./net": {
+        "types": "./dist/net/index.d.ts",
+        "default": "./dist/net/index.js"
+      },
+      "./net/dns/doh": {
+        "types": "./dist/net/dns/doh.d.ts",
+        "default": "./dist/net/dns/doh.js"
+      },
+      "./net/dns/node": {
+        "types": "./dist/net/dns/node.d.ts",
+        "default": "./dist/net/dns/node.js"
+      },
+      "./qr": {
+        "types": "./dist/qr/index.d.ts",
+        "default": "./dist/qr/index.js"
+      },
+      "./qr/reader.wasm": {
+        "types": "./dist/_internal/reader/wasm.d.ts",
+        "default": "./dist/_internal/wasm/qr-reader/module.wasm"
+      },
+      "./stream": {
+        "types": "./dist/stream/index.d.ts",
+        "default": "./dist/stream/index.js"
+      },
+      "./testing": {
+        "types": "./dist/testing.d.ts",
+        "default": "./dist/testing.js"
+      },
+      "./time": {
+        "types": "./dist/time/index.d.ts",
+        "workerd": "./dist/time/native.js",
+        "temporal": "./dist/time/native.js",
+        "default": "./dist/time/index.js"
+      },
+      "./utils": {
+        "types": "./dist/utils/index.d.ts",
+        "default": "./dist/utils/index.js"
+      },
+      "./webhook": {
+        "types": "./dist/webhook.d.ts",
+        "default": "./dist/webhook.js"
+      }
+    },
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "test": "vp test run",
+    "typecheck": "tsc -p . && tsc -p tsconfig.test.json"
+  },
+  "devDependencies": {
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/exporter-logs-otlp-http": "^0.303.0",
+    "@opentelemetry/sdk-logs": "^3.2.0",
+    "@sentry/cloudflare": "^11.29.0",
+    "@types/dns-packet": "^5.6.5",
+    "@types/koa": "^3.0.6",
+    "@types/node": "catalog:",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "better-auth": "^1.7.32",
+    "dns-packet": "^5.6.1",
+    "drizzle-orm": "^0.45.4",
+    "effect": "4.2.2",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "hono": "^5.0.5",
+    "jose": "^6.3.1",
+    "koa": "^3.3.1",
+    "kysely": "^0.29.10",
+    "miniflare": "^5.20261210.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "catalog:",
+    "valibot": "^1.6.0",
+    "vite-plus": "catalog:",
+    "vue": "^3.5.48",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "react": ">=18",
+    "vue": ">=3.5"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

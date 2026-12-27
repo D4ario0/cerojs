@@ -1,0 +1,21 @@
+"use client";
+/** Permissions in React 18 or later. @module */
+
+import { useMemo } from "react";
+import { useValue } from "../../state/ref/react.ts";
+import { watch, type Name } from "./index.ts";
+
+/**
+ * What the user allowed, kept up to date: `"granted"`, `"denied"` or `"prompt"`. It is `undefined` until the
+ * browser answers, and stays so if it does not say. It never asks the user.
+ *
+ * @example
+ * ```tsx
+ * import { usePermission } from "cerojs/browser/permissions/react";
+ *
+ * const camera = usePermission("camera");
+ * if (camera === "denied") return <p>Allow the camera in the settings of your browser.</p>;
+ * ```
+ */
+export const usePermission = (name: Name): PermissionState | undefined =>
+  useValue(useMemo(() => watch(name), [name]));

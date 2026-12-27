@@ -1,0 +1,20 @@
+{
+  "name": "@cerojs/monorepo",
+  "private": true,
+  "scripts": {
+    "build": "pnpm --filter \"./pkgs/*\" run build",
+    "test": "pnpm --filter \"./pkgs/*\" run test",
+    "typecheck": "pnpm --filter \"./pkgs/*\" run typecheck",
+    "check:packages": "node scripts/check-packages.mjs pkgs/@cerojs",
+    "check:docs": "pnpm --filter docs run check",
+    "changeset": "changeset",
+    "release": "pnpm typecheck && pnpm test && pnpm build && pnpm check:packages && changeset publish",
+    "wasm:build": "node scripts/build-wasm.mjs",
+    "vendor:temporal": "node scripts/vendor-temporal.mjs",
+    "vendor:noble": "node scripts/vendor-noble.mjs"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^3.2.0"
+  },
+  "packageManager": "pnpm@12.18.0"
+}
