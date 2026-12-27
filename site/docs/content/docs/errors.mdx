@@ -1,0 +1,195 @@
+---
+title: Modeling errors
+description: "Two kinds of failure: the ones you expect, which are values, and your bugs, which throw."
+icon: TriangleExclamationPoint
+---
+
+An order that does not exist and a variable that is `undefined` are different problems. Your caller can answer the first one. Nobody can answer the second one, except by fixing the code.
+
+| It fails because | Use | The caller |
+| --- | --- | --- |
+| Input is wrong, or a service did not answer | `Result` with a `TaggedError` | Has to handle it, or it does not compile |
+| The code is wrong | `Panic` | Does not see it in the types |
+
+`Panic` is for your code. Functions of cerojs do not throw: what can go wrong is in the type of the `Result`, also an argument that makes no sense. Three things are left out, because they have no `Result` to give:
+
+- `getOrThrow`, which is there to throw.
+- What your own callbacks throw, such as the function of a `map`. That is your bug, and it reaches you as it is.
+- What TypeScript already refuses, such as a `match` without one of its cases. In code without types it is a `TypeError`.
+
+## Business rules in the types
+
+Tagged errors often look verbose to developers who do not use `Result` or Effect. Why write a class for each thing that can go wrong, when `throw new Error("Upgrade needed")` is one line?
+
+They look that way because the idea underneath rarely gets explained. It is underrated, and it is not even about errors. A [`TaggedClass`](/cerojs/docs/api/cerojs/tagged-class) lets you write your business logic in the type system, and lets the compiler check it for you.
+
+Let's take an example. You sell a product with two plans, free and pro, so you write what we have all written:
+
+```ts
+function canInvite(plan: string, members: number, seats = 0) {
+  if (plan === "pro") return members < seats;
+  return members < 1; // free
+}
+```
+
+It works, and it ships. Months later you close your first enterprise customer, with 200 seats. `"enterprise"` is not `"pro"`, so it falls to the last line, and your largest customer gets the limits of the free plan. Everything compiled.
+
+The compiler could not help, because to it a plan is just some text. So tell it what your tiers are, and what each one can do:
+
+```ts
+import { TaggedClass } from "cerojs";
+
+class Free extends TaggedClass("Free") {}
+class Pro extends TaggedClass("Pro")<{ seats: number }> {}
+class Enterprise extends TaggedClass("Enterprise")<{
+  seats: number;
+  sso: "saml" | "oidc";
+}> {}
+
+type Tier = Free | Pro | Enterprise;
+
+const capabilities = (tier: Tier) =>
+  tier.match({
+    Free: () => ({ members: 1, projects: 3, audit: false }),
+    Pro: ({ seats }) => ({ members: seats, projects: 100, audit: false }),
+    Enterprise: ({ seats }) => ({ members: seats, projects: Infinity, audit: true }),
+  });
+
+capabilities(Pro.make({ seats: 5 })).members; // 5
+```
+
+Now it knows your pricing, and that story goes differently:
+
+- **Nobody is forgotten.** The day you add `Team` to `Tier`, every `match` stops compiling until you say what `Team` can do. You do not search the code for `if (plan === "pro")`, and neither does your agent.
+- **Each tier has only what belongs to it.** `sso` exists in `Enterprise`, and reading it from a `Free` does not compile.
+
+## Name what fails
+
+Now look at tagged errors again. Someone on the free plan invites a second person. Nothing is broken: it is one more rule of your business, so it gets a class like the others.
+
+```ts
+import { Result, TaggedError } from "cerojs";
+
+class UpgradeNeeded extends TaggedError("UpgradeNeeded")<{
+  tier: string;
+  limit: number;
+}> {}
+
+const invite = Result.fn("invite")(function* (tier: Tier, members: number) {
+  const limit = capabilities(tier).members;
+  if (members >= limit) return yield* UpgradeNeeded.make({ tier: tier._tag, limit });
+  return members + 1;
+}); // (tier: Tier, members: number) => Result<number, UpgradeNeeded>
+
+invite(Free.make(), 1).match({
+  Ok: (members) => `You are ${members} now`,
+  UpgradeNeeded: (e) => `${e.tier} is for ${e.limit}. Upgrade to invite more`,
+}); // "Free is for 1. Upgrade to invite more"
+```
+
+That is all a `TaggedError` is. It stands on the same base as your tiers: a tag, typed fields, `make` and `match`. It adds what a failure needs: it is a native `Error`, with a stack, and with `message` and `cause` if you declare them. And `yield*` stops the function with it.
+
+The class that looked verbose takes four lines, and does what `"Upgrade needed"` cannot. It says which tier and which limit, it is in the type of `invite`, and whoever calls it has to answer.
+
+## Fail without a generator
+
+`yield*` works only inside a generator. A function with one check does not need one. Return the failure with `fail`, which takes the same fields as `make`:
+
+```ts
+const checkSeats = Result.fn("checkSeats")((tier: Tier, members: number) => {
+  const limit = capabilities(tier).members;
+  if (members >= limit) return UpgradeNeeded.fail({ tier: tier._tag, limit });
+  return Result.ok(limit - members);
+}); // (tier: Tier, members: number) => Result<number, UpgradeNeeded>
+```
+
+`Result.fn` takes a plain function too, and an `async` one. It puts the errors of every `return` in one type. In a plain function, return a result: `Result.ok(value)`, not the value alone.
+
+## `make` or `fail`
+
+Part of what makes tagged errors annoying is the wrapping. Every failure is a class, inside a `new`, inside a result:
+
+```ts
+return Result.error(new UpgradeNeeded({ tier: "Free", limit: 1 })); // The usual way
+return UpgradeNeeded.fail({ tier: "Free", limit: 1 }); // The same, in cerojs
+```
+
+So every error class comes with `make` and `fail`. There is no `new` and nothing to wrap, and the line starts with what went wrong. They create different things:
+
+```ts
+UpgradeNeeded.make({ tier: "Free", limit: 1 }); // UpgradeNeeded: the error alone
+UpgradeNeeded.fail({ tier: "Free", limit: 1 }); // Result.Error<UpgradeNeeded>: a failed result with the error in it
+```
+
+`fail` is short for `Result.error(UpgradeNeeded.make({ ... }))`. Which one you need depends on how you leave the function:
+
+- **`yield*` opens a result.** A success gives you its value and the function goes on. A failure ends the function. An error from `make` has no value to give, so it always ends it.
+- **`return` ends the function with what you give it.** So in a plain function that has to be a result already, which is what `fail` makes.
+
+| You are in | Write |
+| --- | --- |
+| A generator | `return yield* UpgradeNeeded.make({ ... })` |
+| A plain or `async` function | `return UpgradeNeeded.fail({ ... })` |
+| A generator, with an error you already have | `return yield* error` |
+| A plain function, with an error you already have | `return Result.error(error)` |
+
+In a generator, `yield*` is what stops the function. The `return` before it is for TypeScript, which then knows that the code below does not run: after `if (!user) return yield* ...`, `user` is no longer `undefined`.
+
+Do not forget the `yield*`. What a generator returns is its success, so an error returned alone ends up as the value:
+
+```ts
+const invite = Result.fn("invite")(function* (tier: Tier, members: number) {
+  const limit = capabilities(tier).members;
+  if (members >= limit) return UpgradeNeeded.make({ tier: tier._tag, limit }); // Wrong: no yield*
+  return members + 1;
+}); // Result<number | UpgradeNeeded, never>
+```
+
+It compiles, and the type shows the mistake: the error is on the side of the value. In a plain function inside `Result.fn` it does not compile. `return UpgradeNeeded.fail({ ... })` is right in both.
+
+## Catch code that throws
+
+`Result.try` is the only thing that catches. Its second argument turns what was thrown into your error:
+
+```ts
+import { Result, TaggedError } from "cerojs";
+
+class CardDeclined extends TaggedError("CardDeclined")<{
+  message: string;
+  cause: unknown;
+}> {}
+declare const bank: { charge(cents: number): Promise<{ id: string }> };
+
+const charge = (cents: number) =>
+  Result.try(
+    () => bank.charge(cents),
+    (cause) => CardDeclined.make({ message: "The bank refused the charge", cause }),
+  ); // (cents: number) => AsyncResult<{ id: string }, CardDeclined>
+```
+
+Keep it around the call that throws. An exception anywhere else is a bug, and should stay one.
+
+## Handle every case
+
+`match` takes `Ok` and the tag of each failure. The list comes from the code, since [the errors track themselves](/cerojs/docs/result#the-errors-track-themselves). When someone adds a failure later, every `match` without it stops compiling.
+
+`Unknown` takes the failures you did not name. That also turns off the check, so a failure you add later ends there in silence. Use it when the rest really end the same way, such as a 502 for anything that went wrong in another service.
+
+## Run several at once
+
+`Result.all` gives every value, or the first failure in the order of the list:
+
+```ts
+import { Result, TaggedError } from "cerojs";
+
+class NotFound extends TaggedError("NotFound")<{ id: number }> {}
+declare function getUser(id: number): Promise<Result<{ name: string }, NotFound>>;
+declare function getOrders(id: number): Promise<Result<string[], NotFound>>;
+
+const loadAccount = Result.fn("loadAccount")(async function* (id: number) {
+  const [user, orders] = yield* Result.all([getUser(id), getOrders(id)]);
+  return { user, orders };
+});
+```
+
+Everything else a result can do is in the reference of [`Result`](/cerojs/docs/api/cerojs/result) and [`TaggedError`](/cerojs/docs/api/cerojs/tagged-error).

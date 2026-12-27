@@ -1,0 +1,292 @@
+---
+import { Code } from "astro:components";
+import { icons } from "lucide-react";
+import { ICONS } from "../../icons.mjs";
+import Layout from "@/layouts/Layout.astro";
+import { Home } from "@/components/home";
+import { appName, base, docsRoute } from "@/lib/shared";
+
+const example = `import { Result, TaggedError } from "cerojs";
+
+class InvalidId extends TaggedError("InvalidId")<{ input: string }> {}
+class NotFound extends TaggedError("NotFound")<{ id: number }> {}
+
+const findUser = Result.fn("findUser")(function* (input: string) {
+  const id = Number(input);
+  if (!Number.isInteger(id)) return yield* InvalidId.make({ input });
+  if (id !== 1) return yield* NotFound.make({ id });
+  return { id, name: "Ada" };
+});
+
+findUser("2").match({
+  Ok: (user) => user.name,
+  InvalidId: (e) => \`Not an id: \${e.input}\`,
+});`;
+
+const themes = { light: "github-light", dark: "github-dark" } as const;
+
+const vocabulary = `import { Json, Toml, Yaml } from "cerojs/encoding";
+
+Json.decode(Order, text); // Result<Order, JsonError | SchemaError>
+Yaml.decode(Order, text); // Result<Order, YamlError | SchemaError>
+Toml.decode(Order, text); // Result<Order, TomlError | SchemaError>`;
+
+const logic = `import { Result } from "cerojs";
+import { Json } from "cerojs/encoding";
+import { Http } from "cerojs/http";
+import { Webhook } from "cerojs/webhook";
+
+const receiveOrder = Result.fn("receiveOrder")(async function* (
+  text: string,
+  headers: Headers,
+  secret: string,
+) {
+  const { id, body } = yield* Webhook.verify(text, headers, secret);
+  const order = yield* Json.decode(Order, body);
+  yield* Http.post("https://api.example.com/emails", {
+    json: { to: order.email, order: order.id },
+    headers: { "idempotency-key": id },
+    timeoutMs: 5_000,
+    retry: { times: 3 },
+  });
+  return order;
+});`;
+
+const primitives = [
+  [
+    "Guessing what a catch block caught",
+    "Result.fn",
+    "cerojs",
+    "cerojs/result",
+  ],
+  [
+    "Timeouts, backoff and Retry-After around fetch",
+    "Http.get",
+    "cerojs/http",
+    "http",
+  ],
+  [
+    "Checking a signature in constant time",
+    "Webhook.verify",
+    "cerojs/webhook",
+    "webhook",
+  ],
+  [
+    "A CSV parser that breaks on a quoted comma",
+    "Csv.table",
+    "cerojs/encoding",
+    "encoding/csv",
+  ],
+  [
+    "A list of keys to delete before each log",
+    "Logger.make",
+    "cerojs/logging",
+    "logging",
+  ],
+  [
+    "A localStorage wrapper that follows other tabs",
+    "stored",
+    "cerojs/browser/storage",
+    "browser/storage",
+  ],
+] as const;
+
+const modules = [
+  ["cerojs", "Results, tagged errors, services and schemas"],
+  ["encoding", "JSON, CSV, XML, YAML, TOML, Base64 and ZIP"],
+  ["http", "fetch with timeouts and retries"],
+  ["logging", "Structured logs, for the console, Sentry and OpenTelemetry"],
+  ["crypto", "Hashes, signatures, encryption, keys and ids"],
+  ["stream", "Data that arrives over time"],
+  ["utils", "Numbers, strings and arrays"],
+  ["state", "Values that change, and state machines"],
+  ["webhook", "Signing and checking webhooks"],
+  ["net", "IP addresses, host names, DNS and safe URLs"],
+  ["time", "Temporal, for browsers and Node before 26"],
+  ["qr", "Writing QR codes, and reading them from an image"],
+  ["barcode", "Writing and reading barcodes, for products and labels"],
+  [
+    "browser/storage",
+    "Storage, clipboard, camera, location and sharing",
+    "browser",
+  ],
+  ["testing", "Reading results in tests"],
+] as const;
+
+const iconSet: Record<string, (typeof icons)[keyof typeof icons]> = icons;
+const iconOf = (name: string) =>
+  iconSet[ICONS[name as keyof typeof ICONS] as string];
+---
+
+<Layout
+  title={appName}
+  description="The TypeScript you deserve. One vocabulary for developers and agents. Stop writing primitives, start shipping features. No dependencies btw"
+>
+  <Home client:load pathname={Astro.url.pathname} params={Astro.params}>
+    <div class="mx-auto w-full max-w-288.25 border-fd-border xl:border-x">
+      <section class="grid items-center gap-12 px-6 py-16 lg:grid-cols-[5fr_6fr] lg:px-10 lg:py-28">
+        <div>
+          <h1 class="text-5xl font-semibold leading-[1.02] tracking-tighter sm:text-6xl">
+            The TypeScript you deserve
+          </h1>
+          <p class="mt-6 max-w-md text-lg text-fd-muted-foreground">
+            <span class="block">One vocabulary for devs and agents.</span>
+            <span class="block">
+              Stop writing primitives, start shipping features.
+            </span>
+            <span class="block">No dependencies btw</span>
+          </p>
+          <div class="mt-8 flex flex-wrap gap-3 text-sm font-medium">
+            <a
+              class="rounded-md border border-transparent bg-fd-primary px-4 py-2.5 text-fd-primary-foreground transition-colors hover:bg-fd-primary/80"
+              href={`${docsRoute}/getting-started`}
+            >
+              Get started
+            </a>
+            <a
+              class="rounded-md border px-4 py-2.5 transition-colors hover:bg-fd-accent"
+              href={`${docsRoute}/api/cerojs`}
+            >
+              Browse the API
+            </a>
+          </div>
+        </div>
+        <figure class="home-code home-error min-w-0 overflow-hidden rounded-xl border bg-fd-card">
+          <Code code={example} lang="ts" themes={themes} defaultColor={false} />
+          <figcaption class="border-t bg-fd-background px-5 py-4 text-sm">
+            <p class="font-mono text-[0.8125rem] text-fd-error">
+              Property 'NotFound' is missing
+            </p>
+            <p class="mt-1 text-fd-muted-foreground">
+              Nobody wrote that list of errors: TypeScript collects it from each
+              step. Leave one out and it does not compile.
+            </p>
+          </figcaption>
+        </figure>
+      </section>
+
+      <section class="border-t">
+        <h2 class="px-6 pb-8 pt-14 text-3xl font-semibold lg:px-10">
+          Stop writing primitives, start shipping features
+        </h2>
+        <ul class="border-t">
+          {primitives.map(([before, name, from, path]) => (
+            <li class="border-b last:border-b-0">
+              <a
+                class="group grid gap-1 px-6 py-4 transition-colors hover:bg-fd-card sm:grid-cols-2 lg:grid-cols-[5fr_6fr] lg:gap-12 lg:px-10"
+                href={`${docsRoute}/api/${path}`}
+              >
+                <span class="text-fd-muted-foreground">{before}</span>
+                <span class="flex flex-wrap items-baseline justify-between gap-x-6 font-mono text-sm leading-6">
+                  <span class="font-medium transition-colors group-hover:text-fd-primary">
+                    {name}
+                  </span>
+                  <span class="text-[0.8125rem] text-fd-muted-foreground">
+                    {from}
+                  </span>
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section class="grid items-center gap-10 border-t px-6 py-16 lg:grid-cols-[5fr_6fr] lg:gap-12 lg:px-10 lg:py-20">
+        <div>
+          <h2 class="text-3xl font-semibold">Productive immediately</h2>
+          <p class="mt-4 max-w-md text-fd-muted-foreground">
+            Install one package and write what your product does. This checks a
+            signed webhook, reads the order and tells another service, with
+            retries. There is nothing to configure.
+          </p>
+        </div>
+        <div class="home-code min-w-0 overflow-hidden rounded-xl border bg-fd-card">
+          <Code code={logic} lang="ts" themes={themes} defaultColor={false} />
+        </div>
+      </section>
+
+      <section class="grid items-center gap-10 border-t px-6 py-16 lg:grid-cols-[5fr_6fr] lg:gap-12 lg:px-10 lg:py-20">
+        <div>
+          <h2 class="text-3xl font-semibold">
+            One vocabulary for developers and agents
+          </h2>
+          <p class="mt-4 max-w-md text-fd-muted-foreground">
+            The same verbs in every format, one way to do each thing, and
+            failures with a name. Agents read the docs as text, from{" "}
+            <a
+              class="text-fd-foreground underline decoration-fd-primary underline-offset-4"
+              href={`${base}/llms.txt`}
+            >
+              llms.txt
+            </a>
+            .
+          </p>
+        </div>
+        <div class="home-code min-w-0 overflow-hidden rounded-xl border bg-fd-card">
+          <Code
+            code={vocabulary}
+            lang="ts"
+            themes={themes}
+            defaultColor={false}
+          />
+        </div>
+      </section>
+
+      <section class="border-t">
+        <h2 class="px-6 pb-8 pt-14 text-3xl font-semibold lg:px-10">
+          Import only what you use
+        </h2>
+        <ul class="grid gap-px border-t bg-fd-border sm:grid-cols-2 lg:grid-cols-3">
+          {modules.map(([path, text, name = path]) => {
+            const Icon = iconOf(name);
+            return (
+              <li class="bg-fd-background lg:last:nth-[3n+2]:col-span-2">
+                <a
+                  class="group block h-full px-6 py-6 transition-colors hover:bg-fd-card lg:px-10"
+                  href={`${docsRoute}/api/${path}`}
+                >
+                  <Icon
+                    size={20}
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                    className="mb-4 text-fd-muted-foreground transition-colors group-hover:text-fd-primary"
+                  />
+                  <span class="font-mono text-sm font-medium">
+                    {name === "cerojs" ? name : `cerojs/${name}`}
+                  </span>
+                  <span class="mt-1.5 block text-sm text-fd-muted-foreground">
+                    {text}
+                  </span>
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    </div>
+  </Home>
+</Layout>
+
+<style is:global>
+  .home-code pre {
+    padding: 1.25rem;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    font-size: 0.75rem;
+    line-height: 1.75;
+    background: none;
+  }
+  .home-code pre,
+  .home-code pre span {
+    color: var(--shiki-light);
+  }
+  .dark .home-code pre,
+  .dark .home-code pre span {
+    color: var(--shiki-dark);
+  }
+  /* The call that does not compile. */
+  .home-error .line:nth-child(13) {
+    text-decoration: underline wavy var(--color-fd-error);
+    text-underline-offset: 4px;
+  }
+</style>

@@ -1,0 +1,32 @@
+---
+import { ClientRouter } from 'astro:transitions';
+import '@/styles/global.css';
+import { base } from '@/lib/shared';
+import sans from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url';
+import mono from '@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?url';
+
+interface Props {
+  title: string;
+  description?: string;
+  image?: string;
+}
+
+const { title, description, image } = Astro.props;
+---
+
+<html lang="en" transition:animate="none">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href={`${base}/favicon.svg`} />
+    <link rel="preload" as="font" type="font/woff2" href={sans} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={mono} crossorigin />
+    <title>{title}</title>
+    {description && <meta name="description" content={description} />}
+    {image && <meta property="og:image" content={Astro.site ? new URL(image, Astro.site) : image} />}
+    <ClientRouter />
+  </head>
+  <body class="flex flex-col min-h-screen">
+    <slot />
+  </body>
+</html>

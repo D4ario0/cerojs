@@ -1,0 +1,107 @@
+---
+title: Philosophy
+description: Why cerojs exists, how it handles errors, and how it compares to Effect.
+icon: Compass
+---
+
+Cerojs was born out of frustration with how TypeScript handles errors, and with the libraries that promise to fix it.
+
+## Everyone handles errors differently
+
+`fetch` rejects without a network, but a 404 is a success. `JSON.parse` throws. Zod throws or gives you an object, depending on the method. Your database client throws its own classes, and TypeScript tells you about none of it: in a `catch`, the error is `unknown`.
+
+A backend uses ten of these libraries, and making them agree is your job. You write the glue, and then you write it again in the next project.
+
+## Result libraries stop at the `Result`
+
+They fix the type and leave. You get `ok`, `err` and `map`, and nothing that returns them. The wrapper for `fetch`, the one for JSON, the retries, the webhook check: all of that goes back to you, or to your AI, which writes it a little differently each time.
+
+The `Result` is the easy part. What you need is the operations that return one, so cerojs has both: JSON, HTTP, CSV, crypto, webhooks and the rest, all with errors that have a name.
+
+## Effect wants everything
+
+[Effect](https://effect.website) does have the operations. The price is that you stop writing the TypeScript you know.
+
+- **It is complicated, and treats that as a virtue.** Before your first feature you learn effects, layers, contexts, scopes and fibers. That is your time, and the time of everyone who joins the team.
+- **It sets aside what you already know.** You spent years learning promises, `fetch` and Web Streams. Effect has its own runtime, HTTP client and streams, and you learn those instead. cerojs builds on the web standards: `Http` takes the options of `fetch` and gives you a native `Response`.
+- **It spreads.** An `Effect` does nothing until its runtime runs it, so the code that calls it becomes Effect too.
+- **It is written for someone who will not read it.** Asked how to get good Effect code out of an agent, their team says that [the answer is always the same](https://effect.website/blog/the-one-weird-git-trick-that-makes-coding-agents-more-effect-ive/): put a copy of the Effect repository inside your project, so that the agent can read its source. If a library needs that, it is too hard to use. You should be able to read the code you ship.
+
+Here is the same service in both. In cerojs, a [`Service`](/cerojs/docs/first-service) is a class:
+
+```ts tab="cerojs"
+import { Result, Service, TaggedError } from "cerojs";
+
+class DbError extends TaggedError("DbError")<{ cause: unknown }> {}
+class NotFound extends TaggedError("NotFound")<{ id: number }> {}
+
+class Users extends Service<{ db: Database }> {
+  find(id: number) {
+    return this.gen(async function* () {
+      const user = yield* Result.try(
+        () => this.deps.db.user(id),
+        (cause) => DbError.make({ cause }),
+      );
+      if (!user) return yield* NotFound.make({ id });
+      return user;
+    });
+  }
+}
+
+const user = await Users.make({ db }).find(1); // Result<User, DbError | NotFound>
+```
+
+```ts tab="Effect"
+import { Context, Data, Effect, Layer } from "effect";
+
+class DbError extends Data.TaggedError("DbError")<{ cause: unknown }> {}
+class NotFound extends Data.TaggedError("NotFound")<{ id: number }> {}
+
+class Db extends Context.Service<Db, Database>()("Db") {}
+
+class Users extends Context.Service<Users>()("Users", {
+  make: Effect.gen(function* () {
+    const db = yield* Db;
+    return {
+      find: Effect.fn("Users.find")(function* (id: number) {
+        const user = yield* Effect.tryPromise({
+          try: () => db.user(id),
+          catch: (cause) => new DbError({ cause }),
+        });
+        if (!user) return yield* new NotFound({ id });
+        return user;
+      }),
+    };
+  }),
+}) {
+  static readonly layer = Layer.effect(this, this.make);
+}
+
+const program = Effect.gen(function* () {
+  const users = yield* Users;
+  return yield* users.find(1);
+});
+
+const user = await Effect.runPromise(
+  program.pipe(Effect.provide(Users.layer), Effect.provideService(Db, db)),
+); // User, or it throws
+```
+
+## What cerojs does instead
+
+- **Errors are in the return type.** Every function says how it can fail, and forgetting a case does not compile. [Errors as values](/cerojs/docs/result) shows how.
+- **Bugs still throw.** A missing order has an answer, a 404. Reading a property of `undefined` has none, so cerojs does not hide it.
+- **One way to do each thing.** `Json.decode`, `Yaml.decode` and `Toml.decode` work the same way. If JavaScript already does it well, use that: `text.trim()`.
+- **Nothing depends on memory.** A serverless instance can stop after any response, so there are no queues or schedulers. Your platform has them, and they survive a restart.
+- **One package.** Installing cerojs installs nothing else.
+- **You can adopt it one function at a time.** The rest of your code stays as it is.
+
+## What is left out
+
+cerojs has no schema library, router or SQL client. You chose those already, and they are good. Keep your Zod schemas, your Hono routes and your Drizzle queries.
+
+So it is the same library whether you are building:
+
+- an Astro app deployed on Workers
+- a TanStack Start app deployed on AWS Lambda
+- a stateful SPA in Vue

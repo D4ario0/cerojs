@@ -1,0 +1,89 @@
+---
+title: Introduction
+description: Typed errors for TypeScript, and the modules that return them.
+icon: BookOpen
+---
+
+Cerojs is a TypeScript-first error handling library with batteries included. Using cerojs, everything that can fail, from parsing a JSON string to calling an API with retries, returns its errors as typed values.
+
+```ts title="user.ts"
+import { Http } from "cerojs/http";
+import * as z from "zod";
+
+const User = z.object({ name: z.string() });
+
+// fetch, with a timeout and retries, and the body checked by your schema
+const user = await Http.get("https://api.example.com/users/1", {
+  timeoutMs: 5_000,
+  retry: { times: 3 },
+}).json(User);
+
+// every way it can fail is in the type, so forgetting one does not compile
+const message = user.match({
+  Ok: (user) => `Hello ${user.name}`,
+  StatusError: (e) => `The server answered ${e.status}`,
+  TimeoutError: () => "The server took too long",
+  FetchError: () => "There is no connection",
+  AbortError: () => "Cancelled",
+  JsonError: () => "The answer is not JSON",
+  SchemaError: () => "The answer is not a user",
+});
+
+console.log(message);
+```
+
+## Features
+
+- Zero dependencies
+- Errors collected by TypeScript: you never write the list of what can fail
+- Modules for HTTP, JSON, CSV, YAML, crypto, JWT, webhooks, logging, streams, dates, QR codes and [more](#what-it-has)
+- Works in Cloudflare Workers, Node 22 or later, Bun, Deno and the browser
+- Works with any framework, and has optional hooks for React and Vue
+- Works with Zod, Valibot, ArkType and any other [Standard Schema](https://standardschema.dev)
+- Built on `fetch`, Web Crypto and Web Streams
+- Small: `Result` is 2.4 KB minified and gzipped, the whole library is 114 KB without the `Temporal` polyfill, and you ship only what you import
+- Made for serverless: importing a module does no work
+- [Docs for agents](#for-agents)
+
+## Where to start
+
+<Cards>
+  <Card title="Philosophy" href="/cerojs/docs/philosophy">
+    Why cerojs exists, how it handles errors, and how it compares to Effect
+  </Card>
+  <Card title="Getting started" href="/cerojs/docs/getting-started">
+    Install it and answer a request
+  </Card>
+  <Card title="Your first service" href="/cerojs/docs/first-service">
+    A class with a Drizzle database and a mailer, and its tests
+  </Card>
+  <Card title="A complete example" href="/cerojs/docs/example">
+    A signed webhook, a database, another service and logs, in one Worker
+  </Card>
+</Cards>
+
+## What it has
+
+| Import from                                                                         | For                                                               |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| [`cerojs`](/cerojs/docs/api/cerojs)                                                 | `Result`, tagged errors and classes, `Service`, `Panic`, `Schema` |
+| [`cerojs/encoding`](/cerojs/docs/api/encoding)                                      | JSON, CSV, XML, YAML, TOML, Base64, ZIP and more                  |
+| [`cerojs/utils`](/cerojs/docs/api/utils)                                            | Numbers, strings and arrays                                       |
+| [`cerojs/state`](/cerojs/docs/api/state)                                            | Values that change, and state machines                            |
+| [`cerojs/stream`](/cerojs/docs/api/stream)                                          | Data that arrives over time                                       |
+| [`cerojs/http`](/cerojs/docs/api/http)                                              | `fetch` with timeouts and retries                                 |
+| [`cerojs/logging`](/cerojs/docs/api/logging)                                        | Structured logs, for the console, Sentry and OpenTelemetry        |
+| [`cerojs/crypto`](/cerojs/docs/api/crypto)                                          | Hashes, signatures, encryption, keys and ids                      |
+| [`cerojs/crypto/jose`](/cerojs/docs/api/crypto/jose)                                | Verifying tokens (JWT)                                            |
+| [`cerojs/crypto/x509`](/cerojs/docs/api/crypto/x509)                                | Certificates, and who issued them                                 |
+| [`cerojs/crypto/pkcs12`](/cerojs/docs/api/crypto/pkcs12)                            | Opening `.p12` files                                              |
+| [`cerojs/webhook`](/cerojs/docs/api/webhook)                                        | Signing and checking webhooks                                     |
+| [`cerojs/net`](/cerojs/docs/api/net)                                                | IP addresses, host names, DNS, safe URLs                          |
+| [`cerojs/time`](/cerojs/docs/api/time)                                              | `Temporal`, for browsers and Node before 26                       |
+| [`cerojs/browser/*`](/cerojs/docs/api/browser/storage)                              | Storage, clipboard, camera, location, sharing                     |
+| [`cerojs/qr`](/cerojs/docs/api/qr) and [`cerojs/barcode`](/cerojs/docs/api/barcode) | Writing QR codes and barcodes, and reading them from an image     |
+| [`cerojs/testing`](/cerojs/docs/api/testing)                                        | Reading results in tests                                          |
+
+## For agents
+
+[`llms.txt`](/cerojs/llms.txt) starts with a table from a task to the one page to read. Add `.md` to the address of any page to get it as Markdown. The same table is a skill, in `skills/cerojs` of the repository. The comments and examples of each function are in the types too, so an agent finds them in `node_modules`, for the version you installed.

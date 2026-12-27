@@ -1,0 +1,209 @@
+---
+title: Errors as values
+description: A function that can fail returns what went wrong, instead of throwing it.
+icon: Split
+---
+
+This function says that it gives you a user. It leaves out everything else that can happen:
+
+```ts
+async function loadUser(id: number): Promise<User> {
+  const response = await fetch(`https://api.example.com/users/${id}`);
+  return User.parse(await response.json());
+}
+```
+
+There may be no network, the answer may not be JSON, or it may not be a user. None of it is in the type, and in a `catch` the error is `unknown`. TypeScript checks what a function returns, not what it throws.
+
+Every tool also has its own way to say that it failed:
+
+| You call     | When it fails                                              |
+| ------------ | ---------------------------------------------------------- |
+| `fetch`      | Rejects without a network, but a 404 is a success          |
+| `JSON.parse` | Throws a `SyntaxError`                                     |
+| `parseFloat` | Gives `NaN`, or reads `"12px"` as 12                       |
+| Zod          | `parse` throws, and `safeParse` gives `{ success, error }` |
+
+## What a `Result` is
+
+A `Result` is one of two things, and `ok` tells you which:
+
+```ts
+type Result<Value, Err> = { ok: true; value: Value } | { ok: false; error: Err }; // Simplified
+```
+
+It is a normal value, so you can return it, keep it in a variable or put it in a list. The errors are in its type, so the compiler knows them, and so does your editor.
+
+## Three ways to use it
+
+Take a request with a price as text, `{ "price": "12.50", "quantity": 3 }`, and work out the total in cents. The JSON can be malformed, its shape can be wrong, and the price may not be a number.
+
+All three versions have the same type: `(body: string) => Result<number, JsonError | SchemaError | NumError>`.
+
+### Like Go: check and return
+
+```ts
+import { Result } from "cerojs";
+import { Num } from "cerojs/utils";
+import { Json } from "cerojs/encoding";
+import * as z from "zod";
+
+const Line = z.object({ price: z.string(), quantity: z.number() });
+
+function total(body: string) {
+  const line = Json.decode(Line, body);
+  if (!line.ok) return line;
+
+  const cents = Num.parseFixed(line.value.price, 2);
+  if (!cents.ok) return cents;
+
+  return Result.ok(cents.value * line.value.quantity);
+}
+```
+
+There is nothing to learn: it is an `if`. After it, TypeScript knows that `line.value` is there. With many steps, half of the function is checks.
+
+To add a failure of your own, make a class for it and return `fail`:
+
+```ts
+import { Result, TaggedError } from "cerojs";
+
+class EmptyOrder extends TaggedError("EmptyOrder") {}
+
+const checkQuantity = Result.fn("checkQuantity")((quantity: number) => {
+  if (quantity === 0) return EmptyOrder.fail();
+  return Result.ok(quantity);
+}); // (quantity: number) => Result<number, EmptyOrder>
+```
+
+[Errors](/cerojs/docs/errors#make-or-fail) has the difference between `fail` and `make`.
+
+### Like Rust: chain
+
+```ts
+import { Num } from "cerojs/utils";
+import { Json } from "cerojs/encoding";
+import * as z from "zod";
+
+const Line = z.object({
+  price: z.string(),
+  quantity: z.number(),
+});
+
+const total = (body: string) =>
+  Json.decode(Line, body).flatMap((line) =>
+    Num.parseFixed(line.price, 2).map((cents) => cents * line.quantity),
+  );
+```
+
+`map` changes the value, and `flatMap` runs a step that can fail too. A failure skips the rest. It is the shortest for one or two steps. When a step needs the values of the ones before, the callbacks start to nest, as here.
+
+### With generators: write the steps
+
+```ts
+import { Result } from "cerojs";
+import { Num } from "cerojs/utils";
+import { Json } from "cerojs/encoding";
+import * as z from "zod";
+
+const Line = z.object({
+  price: z.string(),
+  quantity: z.number(),
+});
+
+const total = Result.fn("total")(function* (body: string) {
+  const line = yield* Json.decode(Line, body);
+  const cents = yield* Num.parseFixed(line.price, 2);
+  return cents * line.quantity;
+});
+```
+
+`yield*` gives you the value, or ends the function with the failure. Read it as `await`, for errors. It works in an `async function*` too, next to `await`.
+
+### Which one to use
+
+| Style      | Good for                                            |
+| ---------- | --------------------------------------------------- |
+| Go         | One check, or code whose readers are new to results |
+| Rust       | Changing one value on its way                       |
+| Generators | Two steps or more, which is most business logic     |
+
+They mix, since all of them use the same value. These docs use generators.
+
+## The errors track themselves
+
+Nobody wrote `JsonError | SchemaError | NumError` in those examples. TypeScript collects it from the steps, and it changes when they do. Add a rule to `total`, then call it from a function that charges the order:
+
+```ts
+import { Result, TaggedError } from "cerojs";
+import { Num } from "cerojs/utils";
+import { Json } from "cerojs/encoding";
+import { Http } from "cerojs/http";
+import * as z from "zod";
+
+const Line = z.object({
+  price: z.string(),
+  quantity: z.number(),
+});
+
+class EmptyOrder extends TaggedError("EmptyOrder") {}
+
+const total = Result.fn("total")(function* (body: string) {
+  const line = yield* Json.decode(Line, body); // JsonError | SchemaError
+  const cents = yield* Num.parseFixed(line.price, 2); // + NumError
+  if (line.quantity === 0) return yield* EmptyOrder.make(); // + EmptyOrder
+  return cents * line.quantity;
+});
+
+const charge = Result.fn("charge")(async function* (body: string) {
+  const cents = yield* total(body); // the four of total
+  yield* Http.post("https://api.example.com/charges", {
+    json: { cents },
+    timeoutMs: 5_000,
+  }); // + FetchError | TimeoutError | AbortError | StatusError
+  return cents;
+});
+```
+
+`charge` can fail in eight ways, and its type has the eight. Hover over it to see them. The same happens in the methods of a [`Service`](/cerojs/docs/api/cerojs/service) with `this.gen`.
+
+The list also gets shorter as you handle things:
+
+| You write                                                          | The errors that are left               |
+| ------------------------------------------------------------------ | -------------------------------------- |
+| `yield* step()`                                                    | Those of `step`, added to the rest     |
+| `Result.all([a, b])`                                               | Those of `a` and `b`                   |
+| `.mapError((cause) => CannotCharge.make({ cause }))`               | Only `CannotCharge`                    |
+| `.recover(() => 0)`                                                | None                                   |
+| `.recover((e) => (e._tag === "EmptyOrder" ? 0 : Result.error(e)))` | All except `EmptyOrder`                |
+| `Http.get(url, { anyStatus: true })`                               | Those of `Http`, without `StatusError` |
+
+This is what it gives you when the code changes:
+
+- **A new failure shows you where to handle it.** Every `match` that names its cases stops compiling: `Property 'EmptyOrder' is missing`.
+- **An old one does not stay behind.** Remove the step, and the case you had for its error does not compile either.
+- **You can fix the list when it is a promise to others.** Write the return type, such as `Result<number, JsonError>`, and a step that adds another error does not compile inside that function.
+
+Bugs are not in the list. If a step throws, the exception goes through as in any other function, since no `match` can answer for a mistake in the code. A failure does run your `finally` blocks on its way out.
+
+## Answer at the end
+
+Wherever the result ends up, such as a route or a job, `match` handles success and each failure by name:
+
+```ts
+total(await request.text()).match({
+  Ok: (cents) => Response.json({ cents }),
+  EmptyOrder: () => new Response("There is nothing to charge", { status: 422 }),
+  JsonError: () => new Response("Not JSON", { status: 400 }),
+  SchemaError: (e) => Response.json(e.issues, { status: 422 }),
+  NumError: () => new Response("The price is not a number", { status: 422 }),
+});
+```
+
+Leave one out and it does not compile. [Errors](/cerojs/docs/errors) has how to make your own.
+
+## A type is not enough
+
+There are many implementations of `Result` for TypeScript, and most offer only that. What goes inside is up to you or your AI: a wrapper for `fetch`, another for `JSON.parse`, another for each library, in every project.
+
+In cerojs, those are done. `Json`, `Http`, `Csv`, `Webhook` and the rest already return a `Result` with named errors, so in the example above there is nothing to wrap. For what is not ours, [`Result.try`](/cerojs/docs/errors#catch-code-that-throws) turns what it throws into a value.

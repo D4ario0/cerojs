@@ -1,0 +1,13 @@
+{
+  "pages": [
+    "index",
+    "philosophy",
+    "getting-started",
+    "result",
+    "errors",
+    "first-service",
+    "example",
+    "---Reference---",
+    "...api"
+  ]
+}

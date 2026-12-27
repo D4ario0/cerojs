@@ -1,0 +1,96 @@
+---
+title: Getting started
+description: Install cerojs and write a Worker that reads a request, checks it and answers for every failure.
+icon: Terminal
+---
+
+```bash
+pnpm add cerojs
+```
+
+It needs Node 22 or later, or Cloudflare Workers. It has only ES modules.
+
+## Read a request
+
+`Json.decode` parses text and checks it with a schema. Bring your own validator: this one is Zod.
+
+```ts
+import { Json } from "cerojs/encoding";
+import * as z from "zod";
+
+const Order = z.object({ id: z.number(), note: z.string() });
+
+export default {
+  async fetch(request: Request) {
+    return Json.decode(Order, await request.text()).match({
+      Ok: (order) => Response.json(order),
+      JsonError: () => new Response("Not JSON", { status: 400 }),
+      SchemaError: (e) => Response.json(e.issues, { status: 422 }),
+    });
+  },
+};
+```
+
+Malformed text and a wrong shape are different errors, and `match` asks for both.
+
+## Join several steps
+
+`Result.fn` writes a function whose steps can fail. `yield*` gives you the value of a step, or stops there and returns its failure:
+
+```ts
+import { Result } from "cerojs";
+import { Json } from "cerojs/encoding";
+import { Http } from "cerojs/http";
+import * as z from "zod";
+
+const Order = z.object({ id: z.number(), customer: z.string() });
+const Customer = z.object({ name: z.string(), email: z.string() });
+
+const loadOrder = Result.fn("loadOrder")(async function* (body: string) {
+  const order = yield* Json.decode(Order, body);
+  const customer = yield* Http.get(`https://api.example.com/customers/${order.customer}`, {
+    timeoutMs: 5_000,
+    retry: { times: 3 },
+  }).json(Customer);
+  return { ...order, customer };
+});
+
+export default {
+  async fetch(request: Request) {
+    return loadOrder(await request.text()).match({
+      Ok: (order) => Response.json(order),
+      JsonError: () => new Response("Not JSON", { status: 400 }),
+      SchemaError: (e) => Response.json(e.issues, { status: 422 }),
+      Unknown: () => new Response(null, { status: 502 }), // The other service did not answer well
+    });
+  },
+};
+```
+
+The failures of `loadOrder` are those of its steps. You do not list them: hover over it to see them.
+
+## Test it
+
+`expectOk` and `expectError` take the value or the error out, with its type, or fail the test:
+
+```ts
+import { expectError } from "cerojs/testing";
+import { Json } from "cerojs/encoding";
+import * as z from "zod";
+
+const error = expectError(Json.decode(z.number(), "{"), "JsonError");
+```
+
+## Next
+
+<Cards>
+  <Card title="Errors as values" href="/cerojs/docs/result">
+    Three ways to write it, and how the errors track themselves
+  </Card>
+  <Card title="Modeling errors" href="/cerojs/docs/errors">
+    Name what fails, and put business rules in the types
+  </Card>
+  <Card title="Your first service" href="/cerojs/docs/first-service">
+    A class with a Drizzle database and a mailer, and its tests
+  </Card>
+</Cards>
