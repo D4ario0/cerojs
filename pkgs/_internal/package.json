@@ -1,0 +1,6 @@
+{
+  "name": "@cerojs/internal",
+  "private": true,
+  "type": "module",
+  "sideEffects": false
+}
