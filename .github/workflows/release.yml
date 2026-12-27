@@ -1,0 +1,46 @@
+name: release
+
+# Not publishing yet: runs only when started by hand. To go live, replace `workflow_dispatch` with
+#   push:
+#     branches: [main]
+#
+# What a run does, with Changesets:
+# - With pending changesets, opens or updates the "Version packages" PR. Merging it is the release.
+# - With none, `pnpm release` publishes every package whose version is not on npm yet, and the action
+#   tags it and creates its GitHub Release.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # version commit, tags, GitHub Releases
+      pull-requests: write # the "Version packages" PR
+      id-token: write # npm trusted publishing (OIDC) and provenance
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          cache: true
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "22" # the engines.node floor
+      - run: pnpm install --frozen-lockfile
+      - uses: changesets/action@v2.2.0
+        with:
+          version-script: pnpm changeset version
+          # Runs typecheck and tests itself: CI does not run on a PR opened by this workflow's token.
+          publish-script: pnpm release
+          commit-message: Version packages
+          pr-title: Version packages
+        env:
+          # No npm token: each package needs a trusted publisher on npmjs.com for this repository and
+          # this workflow file (release.yml).
+          PNPM_CONFIG_PROVENANCE: "true"
