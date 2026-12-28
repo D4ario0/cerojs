@@ -1,0 +1,45 @@
+name: docs
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: docs
+  cancel-in-progress: false # let a deploy that started finish
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          cache: true
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "24"
+      - run: pnpm install --frozen-lockfile
+      # Writes the API reference from the source of the package first.
+      - run: pnpm --filter docs build
+      - uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          path: site/docs/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write # proves to Pages that the deploy comes from this workflow
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5.0.1
