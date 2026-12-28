@@ -27,3 +27,6 @@ pnpm-debug.log*
 
 # Temporary output of scripts/check-examples.mjs
 pkgs/*/.examples/
+
+# Copied from the root by the build, for npm
+/pkgs/@cerojs/README.md

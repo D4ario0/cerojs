@@ -286,7 +286,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "vp pack",
+    "build": "vp pack && cp ../../README.md README.md",
     "test": "vp test run",
     "typecheck": "tsc -p . && tsc -p tsconfig.test.json"
   },

@@ -128,7 +128,7 @@ it("is as large as the README and the docs say", async () => {
   const measured = gzipSync(await bundle(entry, true)).length / 1024;
 
   for (const [file, claim] of [
-    ["../README.md", /^\| Everything, without `Temporal` +\| (\d+) KB/m],
+    ["../../../README.md", /^\| Everything, without `Temporal` +\| (\d+) KB/m],
     ["../../../site/docs/content/docs/index.mdx", /the whole library is (\d+) KB/],
   ] as const) {
     const said = Number(claim.exec(read(file))?.[1]);

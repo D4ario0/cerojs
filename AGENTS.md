@@ -29,7 +29,7 @@ TypeScript libraries for serverless, released as separate packages that build on
 - No third-party runtime dependencies. Other packages take `cerojs` as a peer dependency.
 - Two copies of cerojs can end up in one bundle. Check our own classes with `hasBrand` (`src/_internal/brand.ts`), not `instanceof`.
 - Third-party code keeps its license next to it, is credited in the package's `NOTICE`, and its license reaches `dist/` through `pack.copy`.
-- Each public import has a limit in `test/size.test.ts`. Raise one only on purpose, and update the README table.
+- Each public import has a limit in `test/size.test.ts`. Raise one only on purpose, and update the table in the root `README.md`. The build copies that file into the package for npm: do not edit the copy.
 
 ## Errors
 
