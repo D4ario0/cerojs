@@ -104,7 +104,7 @@ describe("HttpClient", () => {
     });
   });
 
-  it("takes Valibot schemas, as in the README", async () => {
+  it("takes Valibot schemas", async () => {
     const User = v.object({ id: v.number(), name: v.string() });
     const NewUser = v.object({ name: v.pipe(v.string(), v.minLength(1)) });
     const { fetch } = server(() => Response.json({ id: 1, name: "Ada" }));
