@@ -3,6 +3,7 @@ import { appName, base } from "./shared";
 
 export function baseOptions(): BaseLayoutProps {
   return {
+    githubUrl: "https://github.com/D4ario0/cerojs",
     nav: {
       url: `${base}/`,
       title: (
