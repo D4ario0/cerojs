@@ -4,6 +4,13 @@
   "description": "Result, tagged errors and panics for TypeScript. Built for serverless, zero third-party dependencies.",
   "license": "Apache-2.0",
   "author": "D4ario0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/D4ario0/cerojs.git",
+    "directory": "pkgs/@cerojs"
+  },
+  "homepage": "https://d4ario0.github.io/cerojs/",
+  "bugs": "https://github.com/D4ario0/cerojs/issues",
   "files": [
     "dist",
     "LICENSE",
