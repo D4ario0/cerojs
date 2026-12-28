@@ -1,5 +1,11 @@
 # cerojs
 
+## 0.1.1
+
+### Patch Changes
+
+- 4c8a070: A shorter README: every module with its size and a link to its docs.
+
 ## 0.1.0
 
 ### Minor Changes
