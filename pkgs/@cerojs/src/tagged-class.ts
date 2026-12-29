@@ -1,7 +1,8 @@
 import { dispatch, type Handlers, type Output, type Tagged } from "./_internal/match.ts";
 import { defineFields, type Args } from "./_internal/fields.ts";
 
-class TaggedValue<Tag extends string = string> {
+/** What every {@link TaggedClass} makes: a tag, `match` and read-only fields. */
+export class TaggedValue<Tag extends string = string> {
   /** The name of this variant. */
   declare readonly _tag: Tag;
 

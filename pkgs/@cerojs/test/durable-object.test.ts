@@ -76,9 +76,9 @@ export class Series extends DurableObject {
     const { kv } = (this.ctx as any).storage;
     return this.live().send("confirm", reference).match({
       Ok: state => state.match({ Pending: () => "pending", Paid: paid => paid.label }),
-      UnknownState: e => e.message,
+      UnknownVariant: e => e.message,
       StoreError: e => e.message,
-      TransitionError: e => e.message + ", " + (checkout.revive(kv.get("checkout")).getOrThrow() as Paid).label,
+      TransitionError: e => e.message + ", " + (checkout.from(kv.get("checkout")).getOrThrow() as Paid).label,
     });
   }
   async reserve(n: number) {

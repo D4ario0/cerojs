@@ -8,6 +8,21 @@ export type Serialized<Value, Tag extends string> =
   | { readonly ok: true; readonly value: Value }
   | { readonly ok: false; readonly error: { readonly _tag: Tag } };
 
+type IsInstance<Value> = 0 extends 1 & Value
+  ? false
+  : Value extends { readonly _tag: string; readonly match: unknown }
+    ? true
+    : false;
+
+/**
+ * What `Result.serialize` gives. RPC refuses the value of a `TaggedClass`, so for one of those it is a type that
+ * `Result.deserialize` does not take, and whose name says what to do.
+ */
+export type Reply<Value, Tag extends string> =
+  true extends IsInstance<Value>
+    ? { readonly "Send its data: result.map(value => ({ ...value }))": true }
+    : Serialized<Value, Tag>;
+
 /** A class made with `TaggedError`. */
 export type ErrorClass = { readonly _tag: string } & (abstract new (
   ...args: never[]

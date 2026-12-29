@@ -46,6 +46,12 @@ import { hasBrand } from "../_internal/brand.ts";
 import type { Tagged } from "../_internal/match.ts";
 import { Result, type AsyncResult } from "../result.ts";
 import { TaggedError } from "../tagged-error.ts";
+import {
+  TaggedUnion,
+  type OwnConstructor,
+  type UnknownVariant,
+  type VariantClass,
+} from "../tagged-union.ts";
 
 /** The state does not accept this event. */
 export class TransitionError
@@ -54,19 +60,6 @@ export class TransitionError
     /** The tag of the state it was in. */
     from: string;
     event: string;
-  }> {}
-
-/**
- * What was saved is not a state of the machine: there is nothing yet, or it is of a class you removed. A state
- * that you renamed or removed can still be in storage.
- */
-export class UnknownState
-  extends /* @__PURE__ */ TaggedError("UnknownState")<{
-    message: string;
-    /** The `_tag` it has, if any. */
-    tag: string | undefined;
-    /** What the class of the state threw, when it refused the data. */
-    cause?: unknown;
   }> {}
 
 /** The store threw, such as storage that is full or text that is not JSON. What it threw is in `cause`. */
@@ -91,7 +84,7 @@ export class RunFailed
  * read and the write of `send`. With an async database, call `next` and `run` around your own transactions.
  */
 export interface Store<S> {
-  /** The state, or the plain data of one, which goes through `revive`. */
+  /** The state, or the plain data of one, which goes through `from`. */
   readonly get: () => unknown;
   // A property, not a method: TypeScript would accept a `Ref` of only one of the states for a method.
   readonly set: (state: S) => void;
@@ -102,9 +95,7 @@ export interface Store<S> {
 /** What reading and writing the store can fail with. A `Ref` holds states, and always works. */
 type StoreFailure<S, From> = From extends { readonly get: () => S; readonly subscribe: unknown }
   ? never
-  : UnknownState | StoreError;
-
-type StateClass = { readonly _tag: string; new (...args: any[]): Tagged };
+  : UnknownVariant | StoreError;
 
 type Move<From, S> = ((state: From, payload: never) => S | Result<S, unknown>) | (new () => S);
 type Run<From, S> = (state: From, signal: AbortSignal) => S | void | Promise<S | void>;
@@ -164,7 +155,7 @@ export interface Bound<
   S,
   Events extends Record<keyof Events, unknown[]>,
   Errors extends Record<keyof Events, unknown>,
-  StoreErrors = UnknownState | StoreError,
+  StoreErrors = UnknownVariant | StoreError,
 > {
   /**
    * Read the state, move it, save the new one, and start its `run`. It does not wait for the `run`. Nothing
@@ -179,7 +170,7 @@ export interface Bound<
    * its result could not be saved. The state is then still there for `resume`. Without `settled`, that is an
    * unhandled rejection. On Workers await it, or give it to `waitUntil`.
    */
-  settled(): AsyncResult<void, RunFailed | Exclude<StoreErrors, UnknownState>>;
+  settled(): AsyncResult<void, RunFailed | Exclude<StoreErrors, UnknownVariant>>;
   /**
    * Start the `run` of the saved state, unless it is busy here. `bind` never does: call it after a restart,
    * such as in the alarm of a Durable Object. The `run` may have finished before, so it has to be safe to repeat.
@@ -204,12 +195,12 @@ export interface Machine<
     state: unknown,
     event: K,
     ...payload: Events[K]
-  ): Result<S, TransitionError | Errors[K] | UnknownState>;
+  ): Result<S, TransitionError | Errors[K] | UnknownVariant>;
   /**
    * Do the `run` of a state once, and give the state it leads to, or the same one. It takes a state or its
    * plain data, and saves nothing. Save the result only if the row is still in the state you gave it.
    */
-  run(state: unknown): AsyncResult<S, RunFailed | UnknownState>;
+  run(state: unknown): AsyncResult<S, RunFailed | UnknownVariant>;
   /** Keep the state in a store, and move it with `send`. With a `delete` in the store, you can remove it too. */
   bind<const From extends Store<S>>(
     store: From,
@@ -219,12 +210,13 @@ export interface Machine<
    * Make the state again from the plain data that storage gives back. It picks the class by `_tag` and does
    * not check the fields. A state comes back as it is. `bind`, `next` and `run` do this for you.
    */
-  revive(data: unknown): Result<S, UnknownState>;
+  from(data: unknown): Result<S, UnknownVariant>;
 }
 
 /**
  * Define a machine: the classes of the states, and a row for each state that does something. A state without a
- * row accepts only the moves under `"*"`.
+ * row accepts only the moves under `"*"`. The classes keep the constructor of `TaggedClass`, which `from` calls
+ * with the saved data.
  *
  * - A move has the name of its event. It gets the state and the payload, and returns the next state or a
  *   `Result`. Give the payload a type, which `send` then asks for. For a state without data, the class itself is
@@ -245,10 +237,10 @@ export interface Machine<
  * ```
  */
 export function define<
-  const C extends readonly StateClass[],
+  const C extends readonly VariantClass[],
   const T extends Table<InstanceType<C[number]>>,
 >(
-  states: C,
+  states: C & ([OwnConstructor<C[number]>] extends [never] ? unknown : never),
   table: T & Check<T, InstanceType<C[number]>>,
 ): Machine<InstanceType<C[number]>, Payloads<T>, Failures<T>> {
   return make(states, table as unknown as RuntimeTable) as unknown as Machine<
@@ -260,11 +252,12 @@ export function define<
 
 type AnyMove = (state: Tagged, payload: unknown) => Tagged | Result<Tagged, unknown>;
 type AnyRun = (state: Tagged, signal: AbortSignal) => Tagged | void | Promise<Tagged | void>;
-type RuntimeTable = Record<string, Record<string, AnyMove | StateClass> & { run?: AnyRun }>;
+type RuntimeTable = Record<string, Record<string, AnyMove | VariantClass> & { run?: AnyRun }>;
 
-function make(states: readonly StateClass[], table: RuntimeTable) {
-  const isState = (move: AnyMove | StateClass): move is StateClass =>
-    states.includes(move as StateClass);
+function make(states: readonly VariantClass[], table: RuntimeTable) {
+  const union = TaggedUnion(states);
+  const isState = (move: AnyMove | VariantClass): move is VariantClass =>
+    states.includes(move as VariantClass);
 
   function move(state: Tagged, event: string, payload: unknown): Result<Tagged, unknown> {
     const from = state._tag;
@@ -274,23 +267,6 @@ function make(states: readonly StateClass[], table: RuntimeTable) {
       return TransitionError.fail({ message: `${from} has no move for ${event}`, from, event });
     const next = isState(to) ? new to() : to(state, payload);
     return hasBrand(next, "Result") ? (next as Result<Tagged, unknown>) : Result.ok(next as Tagged);
-  }
-
-  function revive(data: unknown): Result<Tagged, UnknownState> {
-    const found = (data as Partial<Tagged> | null | undefined)?._tag;
-    const tag = typeof found === "string" ? found : undefined;
-    const State = states.find(({ _tag }) => _tag === tag);
-    if (!State) {
-      return UnknownState.fail({
-        message: tag === undefined ? "There is no saved state" : `The machine has no state ${tag}`,
-        tag,
-      });
-    }
-    if (data instanceof State) return Result.ok(data);
-    return Result.try(
-      () => new State(data),
-      (cause) => UnknownState.make({ message: `The saved data is not a ${tag}`, tag, cause }),
-    );
   }
 
   async function work(state: Tagged, signal: AbortSignal): Promise<Tagged | void> {
@@ -307,11 +283,11 @@ function make(states: readonly StateClass[], table: RuntimeTable) {
 
   return {
     next: (data: unknown, event: string, payload?: unknown) =>
-      revive(data).flatMap((state) => move(state, event, payload)),
-    revive,
+      union.from(data).flatMap((state) => move(state, event, payload)),
+    from: union.from,
     run: (data: unknown) =>
       Result.gen(async function* () {
-        const state = yield* revive(data);
+        const state = yield* union.from(data);
         return (yield* caught(() => work(state, new AbortController().signal))) ?? state;
       }),
     bind(store: Store<Tagged>) {
@@ -374,7 +350,7 @@ function make(states: readonly StateClass[], table: RuntimeTable) {
       return {
         send: (event: string, payload?: unknown) =>
           guard(() =>
-            revive(read()).flatMap((state) => {
+            union.from(read()).flatMap((state) => {
               const result = move(state, event, payload);
               if (result.ok && result.value !== state) enter(result.value);
               return result;
@@ -384,7 +360,7 @@ function make(states: readonly StateClass[], table: RuntimeTable) {
           caught(async () => {
             for (let seen; seen !== running;) await (seen = running);
           }),
-        resume: () => guard(() => (busy ? Result.ok(undefined) : revive(read()).map(start))),
+        resume: () => guard(() => (busy ? Result.ok(undefined) : union.from(read()).map(start))),
         ...(store.delete && {
           delete: () =>
             guard(() => {

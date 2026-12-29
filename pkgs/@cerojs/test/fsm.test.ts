@@ -1,5 +1,12 @@
 import { describe, expect, expectTypeOf, it, vi } from "vite-plus/test";
-import { Panic, Result, TaggedClass, TaggedError, type AsyncResult } from "cerojs";
+import {
+  Panic,
+  Result,
+  TaggedClass,
+  TaggedError,
+  type AsyncResult,
+  type UnknownVariant,
+} from "cerojs";
 import { Fsm, Ref } from "cerojs/state";
 import { expectError, expectOk } from "cerojs/testing";
 
@@ -45,7 +52,7 @@ describe("next", () => {
       checkout.next(pending, "expire").match({
         Ok: (state) => state._tag,
         TransitionError: () => "no",
-        UnknownState: () => "no",
+        UnknownVariant: () => "no",
       }),
     ).toBe("Expired");
   });
@@ -85,18 +92,20 @@ describe("next", () => {
     expect(
       expectOk(checkout.next({ _tag: "Pending", total: 500 }, "confirm", payment)),
     ).toStrictEqual(Paid.make({ total: 500, reference: "r1" }));
-    expect(expectError(checkout.next({ _tag: "Gold" }, "expire"), "UnknownState").tag).toBe("Gold");
-    expectError(checkout.next(undefined, "expire"), "UnknownState");
+    expect(expectError(checkout.next({ _tag: "Gold" }, "expire"), "UnknownVariant").tag).toBe(
+      "Gold",
+    );
+    expectError(checkout.next(undefined, "expire"), "UnknownVariant");
   });
 });
 
 it("infers the states, and the failures of each event", () => {
   const confirmed = checkout.next(pending, "confirm", payment);
   expectTypeOf(confirmed).toEqualTypeOf<
-    Result<Checkout, Fsm.TransitionError | Fsm.UnknownState | AmountMismatch | PaymentConflict>
+    Result<Checkout, Fsm.TransitionError | UnknownVariant | AmountMismatch | PaymentConflict>
   >();
   const expired = checkout.next(pending, "expire");
-  expectTypeOf(expired).toEqualTypeOf<Result<Checkout, Fsm.TransitionError | Fsm.UnknownState>>();
+  expectTypeOf(expired).toEqualTypeOf<Result<Checkout, Fsm.TransitionError | UnknownVariant>>();
 });
 
 it("can only fail to read and write a store that is not a Ref", () => {
@@ -106,9 +115,9 @@ it("can only fail to read and write a store that is not a Ref", () => {
   // Also when the storage was told what it holds, since nothing checked it.
   const store = checkout.bind({ get: () => pending as Checkout, set: () => {} });
   expectTypeOf(store.send("expire")).toEqualTypeOf<
-    Result<Checkout, Fsm.TransitionError | Fsm.UnknownState | Fsm.StoreError>
+    Result<Checkout, Fsm.TransitionError | UnknownVariant | Fsm.StoreError>
   >();
-  expectTypeOf(store.resume()).toEqualTypeOf<Result<void, Fsm.UnknownState | Fsm.StoreError>>();
+  expectTypeOf(store.resume()).toEqualTypeOf<Result<void, UnknownVariant | Fsm.StoreError>>();
   expectTypeOf(store.settled()).toEqualTypeOf<AsyncResult<void, Fsm.RunFailed | Fsm.StoreError>>();
   expectTypeOf(ref.settled()).toEqualTypeOf<AsyncResult<void, Fsm.RunFailed>>();
 });
@@ -195,7 +204,7 @@ describe("*", () => {
     const failed = light.next(On.make(), "fail", "");
     expectError(failed, "Stuck");
     expectTypeOf(failed).toEqualTypeOf<
-      Result<On | Off | Broken, Fsm.TransitionError | Fsm.UnknownState | Stuck>
+      Result<On | Off | Broken, Fsm.TransitionError | UnknownVariant | Stuck>
     >();
   });
 });
@@ -211,16 +220,16 @@ describe("bind", () => {
     expect(seen).toEqual(["Pending", "Paid"]);
   });
 
-  it("revives the plain data of a store, and writes nothing when it stays", () => {
+  it("reads the plain data of a store, and writes nothing when it stays", () => {
     const saved = { ...Paid.make({ total: 500, reference: "r1" }) };
     const set = vi.fn();
     const live = checkout.bind({ get: () => saved, set });
     expect(expectOk(live.send("confirm", payment))).toBeInstanceOf(Paid);
     expect(set).not.toHaveBeenCalled();
-    expectError(checkout.bind({ get: () => undefined, set }).send("expire"), "UnknownState");
+    expectError(checkout.bind({ get: () => undefined, set }).send("expire"), "UnknownVariant");
     expectError(
       checkout.bind({ get: () => ({ _tag: "Gold" }), set }).send("expire"),
-      "UnknownState",
+      "UnknownVariant",
     );
     expect(set).not.toHaveBeenCalled();
   });
@@ -240,7 +249,7 @@ describe("bind", () => {
     expect(state).toStrictEqual(Expired.make());
     expectOk(live.delete());
     expect(state).toBeUndefined();
-    expectError(live.send("expire"), "UnknownState");
+    expectError(live.send("expire"), "UnknownVariant");
     // @ts-expect-error a Ref has no delete
     expect(checkout.bind(Ref.make<Checkout>(pending)).delete).toBeUndefined();
   });
@@ -259,31 +268,31 @@ describe("bind", () => {
   });
 });
 
-describe("revive", () => {
+describe("from", () => {
   it("makes the state again from plain data", () => {
     const state = expectOk(
-      checkout.revive(structuredClone({ ...Paid.make({ total: 500, reference: "r1" }) })),
+      checkout.from(structuredClone({ ...Paid.make({ total: 500, reference: "r1" }) })),
     );
     expectTypeOf(state).toEqualTypeOf<Checkout>();
     expect(state.match({ Pending: () => "", Paid: (paid) => paid.label, Expired: () => "" })).toBe(
       "r1: 500",
     );
-    expect(expectOk(checkout.revive(pending))).toBe(pending);
+    expect(expectOk(checkout.from(pending))).toBe(pending);
   });
 
   it("fails for data without a state of the machine", () => {
     for (const data of [undefined, null, "Paid", {}, { _tag: 1 }]) {
-      expect(expectError(checkout.revive(data), "UnknownState")).toMatchObject({
+      expect(expectError(checkout.from(data), "UnknownVariant")).toMatchObject({
         tag: undefined,
-        message: "There is no saved state",
+        message: "The data has no _tag",
       });
     }
     expect(
-      expectError(checkout.revive({ _tag: "Expired", match: 1 }), "UnknownState"),
+      expectError(checkout.from({ _tag: "Expired", match: 1 }), "UnknownVariant"),
     ).toMatchObject({ tag: "Expired", cause: expect.any(TypeError) });
-    expect(expectError(checkout.revive({ _tag: "Gold" }), "UnknownState")).toMatchObject({
+    expect(expectError(checkout.from({ _tag: "Gold" }), "UnknownVariant")).toMatchObject({
       tag: "Gold",
-      message: "The machine has no state Gold",
+      message: "There is no variant Gold",
     });
   });
 });
@@ -450,7 +459,7 @@ describe("run", () => {
     expect(
       expectOk(await upload({ ...deps, load: async () => "/b" }).run({ ...loading })),
     ).toStrictEqual(Done.make({ url: "/b" }));
-    expectError(await upload(deps).run({ _tag: "Gold" }), "UnknownState");
+    expectError(await upload(deps).run({ _tag: "Gold" }), "UnknownVariant");
   });
 
   it("goes on when an event is refused", async () => {
@@ -526,7 +535,7 @@ describe("run", () => {
       },
     });
     expectOk(live.delete());
-    expectError(live.resume(), "UnknownState");
+    expectError(live.resume(), "UnknownVariant");
   });
 
   it("starts the run when a listener of the Ref throws, since the state is saved", async () => {

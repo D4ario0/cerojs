@@ -21,6 +21,7 @@ import {
   type CoversTags,
   type ErrorClass,
   type ErrorOf,
+  type Reply,
   type Serialized,
 } from "../serialize.ts";
 
@@ -1408,6 +1409,11 @@ export class ResultFactory {
    * The error keeps its tag, fields and message. Its `cause` and stack are dropped, so log them where
    * the failure happened. The value and the fields must be data the boundary can carry.
    *
+   * A value of a `TaggedClass` or `TaggedEnum` is not. Send its data, and make it again on the other side:
+   * `Result.serialize(plan.map(value => ({ ...value })))`, and `Result.deserialize(reply, [NotFound]).flatMap(Plan.from)`.
+   * With the value itself, `deserialize` does not compile. One deeper inside the value, or in a field of the error,
+   * is not checked.
+   *
    * @example
    * ```ts
    * import { Result, TaggedError } from "cerojs";
@@ -1425,10 +1431,10 @@ export class ResultFactory {
    */
   static serialize<R extends OuterResult<any, AnyTaggedError>>(
     result: R,
-  ): Serialized<InferValue<R>, InferError<R>["_tag"]> {
+  ): Reply<InferValue<R>, InferError<R>["_tag"]> {
     return (
       result.ok ? { ok: true, value: result.value } : { ok: false, error: toFields(result.error) }
-    ) as Serialized<InferValue<R>, InferError<R>["_tag"]>;
+    ) as Reply<InferValue<R>, InferError<R>["_tag"]>;
   }
 
   /**

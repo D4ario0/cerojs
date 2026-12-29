@@ -1,5 +1,12 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
-import { isTaggedError, Result, TaggedError, type DeserializeError } from "cerojs";
+import {
+  isTaggedError,
+  Result,
+  TaggedClass,
+  TaggedError,
+  TaggedUnion,
+  type DeserializeError,
+} from "cerojs";
 
 type Broken = Result<unknown, DeserializeError>;
 import { Json } from "cerojs/encoding";
@@ -88,6 +95,27 @@ it("goes through JSON", () => {
     typeof Result.serialize<typeof failed>
   >;
   expect(expectError(Result.deserialize(data, [Denied]), "Denied").status).toBe(403);
+});
+
+it("carries the data of a tagged value, which is made again on the other side", () => {
+  class Pro extends TaggedClass("Pro")<{ seats: number }> {}
+  const Plan = TaggedUnion([Pro]);
+  const plan = Result.ok(Pro.make({ seats: 5 })) as Result<Pro, NotFound>;
+  const data = cross(Result.serialize(plan.map((value) => ({ ...value }))));
+  const back = Result.deserialize(data, [NotFound]).flatMap(Plan.from);
+  expect(expectOk(back)).toStrictEqual(Pro.make({ seats: 5 }));
+  // @ts-expect-error the value itself does not go over RPC
+  void (() => Result.deserialize(Result.serialize(plan), [NotFound]));
+  const maybe = Result.ok(null) as Result<Pro | null, NotFound>;
+  // @ts-expect-error neither does one that can be null
+  void (() => Result.deserialize(Result.serialize(maybe), [NotFound]));
+  const loose = Result.ok(1) as Result<any, NotFound>;
+  void Result.deserialize(Result.serialize(loose), [NotFound]);
+});
+
+it("serializes in a function that does not know the value", () => {
+  const reply = <T>(result: Result<T, NotFound>) => Result.serialize(result);
+  expect(expectOk(Result.deserialize(reply(Result.ok(1)), [NotFound]))).toBe(1);
 });
 
 describe("fails when the two sides disagree", () => {

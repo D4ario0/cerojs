@@ -9,6 +9,8 @@ it.each([
   ["Panic", "", "", 400],
   ["TaggedError", "", "", 2500],
   ["TaggedClass", "", "", 800],
+  ["TaggedEnum", "", "", 3000],
+  ["TaggedUnion", "", "", 2800],
   ["Result", "", "", 2500],
   ["Service", "", "", 2500],
   ["Result, Schema", "Json", "encoding", 3000],
