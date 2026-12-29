@@ -1,0 +1,372 @@
+---
+title: Tagged Everything
+description: "TypeScript can check your business rules, not only your spelling. From a plain union to TaggedClass, TaggedUnion and TaggedEnum."
+icon: Tags
+---
+
+TypeScript is an underrated language. Most of us use it to catch typos and to get autocomplete, and we describe our data with it the way we would fill in a form: a `string` here, a `number` there, a few optional fields.
+
+It can do much more than that. A type can say that a customer is on one of three plans, that only two of them have seats, and that every function dealing with plans has to answer for all three. Rust and Swift programmers use this every day and call it an enum with data. TypeScript has had it since 2016, and most codebases still write `plan: string`.
+
+This article starts from that `string` and builds up, one step at a time, to the tools in cerojs. The first half does not use the library at all.
+
+## A plan is not a string
+
+Say your product has a free plan and a pro plan, and you need to know if a customer can invite one more person:
+
+```ts
+function canInvite(plan: string, members: number, seats = 0) {
+  if (plan === "pro") return members < seats;
+  return members < 1; // free
+}
+```
+
+This is correct on the day you write it. Months later sales closes the first enterprise customer, with 200 seats. `"enterprise"` is not `"pro"`, so the function falls through to the last line and gives your largest customer the limits of the free plan. There was no compile error, because as far as TypeScript knows a plan is any text, and any text is handled.
+
+So describe the plans instead. Each one gets a field with its name, and only the data that belongs to it:
+
+```ts title="trick.ts"
+type Plan =
+  | { _tag: "Free" }
+  | { _tag: "Pro"; seats: number }
+  | { _tag: "Enterprise"; seats: number; contractCents: number };
+```
+
+`"Free"` is a type here. The `_tag` of the first member can hold that one text and nothing else, which means that checking the tag tells TypeScript which member it is looking at:
+
+```ts
+if (plan._tag === "Pro") {
+  plan.seats; // number
+  plan.contractCents; // Does not compile: only Enterprise has a contract
+}
+```
+
+The handbook calls this a discriminated union. The field can have any name. We use `_tag`, as Effect does, because your own data is unlikely to have a field called that.
+
+## Let the compiler count
+
+Narrowing has a useful consequence. Each `case` of a `switch` removes a member from the union, so after the last one there is nothing left. TypeScript has a type for that, `never`, and you can ask it to check:
+
+```ts title="trick.ts"
+export function canInvite(plan: Plan, members: number): boolean {
+  switch (plan._tag) {
+    case "Free":
+      return members < 1;
+    case "Pro":
+    case "Enterprise":
+      return members < plan.seats;
+    default:
+      return plan satisfies never;
+  }
+}
+```
+
+Without the `Enterprise` line, `plan` would still be an enterprise plan when it reaches `default`, and an enterprise plan is not `never`. The mistake from before is now a compile error, in the exact place where someone has to make a decision.
+
+The weak spot is that `default` line. You have to remember it in every `switch`, and nothing tells you when you forget.
+
+## From `switch` to `match`
+
+A `switch` over tags connects each name to some code. An object does that too, and TypeScript already complains when an object is missing a key. So put the cases in an object, and describe what that object must look like:
+
+```ts title="trick.ts"
+type Tagged = { _tag: string };
+type Cases<Value extends Tagged, Output> = {
+  [Tag in Value["_tag"]]: (value: Extract<Value, { _tag: Tag }>) => Output;
+};
+```
+
+Read it from left to right. For every tag in the union there is a key, and under that key a function that receives the member with that tag. For our three plans that is an object with `Free`, `Pro` and `Enterprise`, where the function under `Pro` receives a pro plan.
+
+The function that uses it has one line. It looks up the case by its tag, and calls it:
+
+```ts title="trick.ts"
+function match<Value extends Tagged, Output>(value: Value, cases: Cases<Value, Output>): Output {
+  return cases[value._tag as Value["_tag"]](value as never);
+}
+```
+
+And this is how it reads when you use it:
+
+```ts title="trick.ts"
+export const priceCents = (plan: Plan) =>
+  match(plan, {
+    Free: () => 0,
+    Pro: ({ seats }) => seats * 1_200,
+    Enterprise: ({ contractCents }) => contractCents,
+  });
+```
+
+There is no `default` to remember. The day you add a `Team` plan, every `match` in the codebase stops compiling until it has a case for it, and the list of errors is your list of things to do.
+
+This is also how [tagged errors](/cerojs/docs/errors) work. A `Result` carries a union of errors, each with its tag, and its `match` is the function above with a case for `Ok`.
+
+## You just wrote the Strategy pattern
+
+If you have read about design patterns, `priceCents` may look familiar. [Strategy](https://refactoring.guru/design-patterns/strategy) takes a class that does one thing in many ways, usually with a large conditional in the middle, and moves each way into its own class behind a shared interface:
+
+```ts
+interface Pricing {
+  priceCents(): number;
+}
+
+class ProPricing implements Pricing {
+  constructor(private seats: number) {}
+  priceCents() {
+    return this.seats * 1_200;
+  }
+}
+// and FreePricing, and EnterprisePricing
+```
+
+The cases of a `match` do the same job. Each function is a strategy, and the tag selects it. Refactoring Guru lists this among the drawbacks of the pattern: in a language with functions as values, a set of functions can replace the strategy objects without the extra classes and interfaces.
+
+What the tag adds is that the choice itself is data. You cannot save a `ProPricing` object in a database and expect it to work when you read it. You can save `{ _tag: "Pro", seats: 5 }`, and pick the strategy again tomorrow, on another machine.
+
+Keep the interface when the strategies are written by people you do not know, such as the payment providers of a plugin system. A union is a closed list. That is what lets the compiler check it, and it also means that nobody can add to it from outside.
+
+## `TaggedClass`: give the data its behavior
+
+So far a plan is a plain object, and everything about it lives in functions somewhere else. That is right for the invoice or the email, which are not the plan's business. But the price of a pro plan depends only on its own seats, and it would be nice to ask the plan.
+
+A `TaggedClass` is a member of the union written as a class. You give it the tag, `match` becomes a method, and you can add methods of your own:
+
+```ts title="plan.ts"
+export class Free extends TaggedClass("Free") {}
+export class Pro extends TaggedClass("Pro")<{ seats: number }> {
+  get priceCents() {
+    return this.seats * 1_200;
+  }
+}
+export class Enterprise extends TaggedClass("Enterprise")<{
+  seats: number;
+  contractCents: number;
+}> {}
+```
+
+```ts
+const plan = Pro.make({ seats: 5 });
+
+plan.priceCents; // 6000
+plan._tag; // "Pro"
+```
+
+What one plan knows about itself goes in its class. What differs between plans goes in a `match`.
+
+## `TaggedUnion`: the way back from storage
+
+Classes have a problem that plain objects did not. Save that `Pro` in a database, and the row you read later is `{ _tag: "Pro", seats: 5 }`. The data is complete, but the class is gone, and `priceCents` and `match` went with it.
+
+`Pro.make(row)` would restore it, if you knew that the row is a `Pro`. Usually you do not: you asked for the plan of a customer, and it can be any of the three. The type `Free | Pro | Enterprise` has the answer, but types are erased before your code runs.
+
+`TaggedUnion` is the next step after `TaggedClass`. It takes the classes and keeps the list at runtime:
+
+```ts title="plan.ts"
+export const Plan = TaggedUnion([Free, Pro, Enterprise]);
+export type Plan = TaggedUnion.Infer<typeof Plan>; // Free | Pro | Enterprise
+```
+
+Now `Plan.from` can do what `Pro.make` does, for whichever class the tag names:
+
+```ts title="plan.ts"
+export const invoiceOf = (row: unknown) =>
+  Plan.from(row).match({
+    Ok: invoice,
+    UnknownVariant: (e) => e.message,
+  });
+```
+
+```ts
+invoiceOf({ _tag: "Pro", seats: 5 }); // "5 seats, 6000 cents"
+invoiceOf({ _tag: "Gold" }); // "There is no variant Gold"
+```
+
+It returns a `Result` because a database remembers more than your code does. Somewhere there is a row with a plan you stopped selling last year.
+
+There is no serialization format here. `from` reads the tag and calls the constructor of that class with the row, so leave the constructor of a `TaggedClass` as it is. A class that takes `(seats: number)` instead does not compile in a `TaggedUnion`. For another way to make one, add a static method that calls `make`.
+
+`from` checks the tag and trusts the fields, which is fine for data that your own code wrote. Anything that comes from a request should go through a [schema](/cerojs/docs/api/cerojs/schema) first.
+
+### Send one to a Durable Object
+
+RPC has the same problem as storage. A Worker knows the plan of a customer, and the Durable Object that charges them wants to `match` on it, but Cloudflare refuses to send an instance of a class and throws a `DataCloneError`.
+
+So send the data, and make the plan again on the other side with `from`. `TaggedUnion.Data` is the type of that data:
+
+```ts title="billing.ts"
+export class Billing extends DurableObject {
+  get plan() {
+    return Plan.from(this.ctx.storage.kv.get("plan"));
+  }
+
+  charge(data: TaggedUnion.Data<typeof Plan>) {
+    return Plan.from(data).match({
+      Ok: (plan) => {
+        this.ctx.storage.kv.put("plan", plan);
+        return invoice(plan);
+      },
+      UnknownVariant: (e) => e.message,
+    });
+  }
+```
+
+```ts
+await env.BILLING.getByName(customer).charge({ ...plan });
+```
+
+Write `Data` in the signature, not `Plan`. With `Plan`, passing the instance compiles and then fails when it runs. With `Data`, it is the instance that does not compile, and `{ ...plan }` that does.
+
+A method that can fail answers with a `Result`, which is a class as well. [`Result.serialize`](/cerojs/docs/errors#send-a-failure-over-rpc) takes care of the result and its error, and the plan inside goes as its data:
+
+```ts title="billing.ts"
+  current() {
+    const plan = this.plan.map((plan) => ({ ...plan })).mapError(() => NoPlan.make());
+    return Result.serialize(plan);
+  }
+```
+
+The Worker opens the result, and then makes the plan:
+
+```ts title="billing.ts"
+export const currentPlan = async (billing: Stub) =>
+  Result.deserialize(await billing.current(), [NoPlan]).flatMap(Plan.from);
+```
+
+If you forget the spread in `current`, `deserialize` does not compile. A plan deeper inside the value, such as `{ plan, members }`, is not checked, so spread that one too.
+
+The `UnknownVariant` case is not only for old rows. During a deploy the Worker can already be the new version while the Object is still the old one, and send a plan that the Object has never heard of.
+
+The `plan` getter is how the Object keeps its plan. A Durable Object loses its memory when it is evicted, and reading from storage each time gives you the same plan, with its methods, before and after. There is no second copy to keep up to date.
+
+## `TaggedEnum`: when it is only data
+
+Many unions never need a method. A payment, an event or a message in a queue is a name with a few fields, and writing a class for each is work without a reward. With `TaggedEnum` you write one function per variant, which returns its fields:
+
+```ts title="payments.ts"
+export const Payment = TaggedEnum({
+  Cash: () => ({}),
+  Card: (last4: string) => ({ last4 }),
+  Transfer: (fields: { bank: string; reference?: string }) => fields,
+});
+export type Payment = TaggedEnum.Infer<typeof Payment>;
+
+export const label = (payment: Payment) =>
+  payment.match({
+    Cash: () => "Cash",
+    Card: (card) => `Card ${card.last4}`,
+    Transfer: (transfer) => transfer.bank,
+  });
+```
+
+```ts
+label(Payment.Card("4417")); // "Card 4417"
+```
+
+It writes the classes for you and joins them, so `match` and `from` are already there. It is not the `enum` of TypeScript, which is a list of names. Here each name carries its own data.
+
+### Why it fits serverless
+
+On a server that stays up, a value can live in memory for as long as you need it. Serverless code does not have that. A payment starts in a request, goes into a queue, is picked up by another instance, and ends in a Durable Object. Between those steps it exists only as serialized data.
+
+Durable execution goes further. A Cloudflare Workflow saves what each step returns, and [can lose everything else in memory](https://developers.cloudflare.com/workflows/build/rules-of-workflows/) while it sleeps or waits for an event. When it wakes up, all it has is what the steps saved.
+
+A `TaggedEnum` suits this because it is nothing more than a tag and its fields. There is no method that you could miss on the other side, and the tag that chose the strategy travels with the data:
+
+```ts title="checkout.ts"
+export class Checkout extends WorkflowEntrypoint {
+  async run(event: WorkflowEvent<Transfer>, step: WorkflowStep) {
+    const { bank, clearsIn } = event.payload;
+    const saved = await step.do("pay", async () => ({ ...Payment.Transfer({ bank }) }));
+
+    await step.sleep("wait for the bank", clearsIn); // "2 days"
+
+    return Payment.from(saved).match({
+      Ok: (payment) => `Paid with ${label(payment)}`,
+      UnknownVariant: (e) => e.message,
+    });
+  }
+}
+```
+
+The step returns `{ ...payment }` and not the payment itself. Workflows and RPC refuse an instance of a class with a `DataCloneError`, and the spread turns it into a plain object. `JSON.stringify` and the storage of a Durable Object take the value as it is. In every case, `from` brings it back.
+
+A step does not remind you of the spread. If you give it the type, it does: `step.do<TaggedEnum.Data<typeof Payment>>("pay", ...)` does not compile when it returns the payment itself.
+
+Two days is also enough time to deploy a new version. If that version renamed `Transfer`, the payment that was waiting comes back as an `UnknownVariant`, and you decide what to do with it. Treat a tag like the name of a column: once there is data with it, renaming it is a migration.
+
+### `TaggedEnum` from plain objects
+
+Say you are building a library for subscriptions. The people who use it want to describe their plans and get on with their app. They have never heard of a tagged class, and they should not need to read this article first.
+
+What they do know is how to write an object. So let them write one:
+
+```ts title="app.ts"
+export const Plan = createPlans({
+  Free: { seats: 1 },
+  Pro: { seats: 5, support: "email" },
+});
+export type Plan = PlanOf<typeof Plan>;
+```
+
+And give them back something that is ready to use, with their own names in it:
+
+```ts title="app.ts"
+export const badge = (plan: Plan) =>
+  plan.match({
+    Free: () => "Free",
+    Pro: (pro) => `Pro, ${pro.seats} seats, support by ${pro.support}`,
+  });
+```
+
+Their editor suggests `Free` and `Pro`, `support` exists only on the plan that has it, and a plan without a case does not compile. They get everything in this article without a class, a generic or an import from cerojs.
+
+Your side is one function. It turns each of their objects into a function that adds what changes per customer, and hands them all to `TaggedEnum`:
+
+```ts title="plans.ts"
+type Customer = { expiresAt: number };
+
+export function createPlans<const Plans extends Record<string, { seats: number }>>(plans: Plans) {
+  const variants = Object.fromEntries(
+    Object.entries(plans).map(([name, plan]) => [
+      name,
+      (customer: Customer) => ({ ...plan, expiresAt: customer.expiresAt }),
+    ]),
+  );
+  return TaggedEnum(
+    variants as { [Name in keyof Plans]: (customer: Customer) => Plans[Name] & Customer },
+  );
+}
+```
+
+The type parameter does two jobs. `const` keeps `"Free"` and `"Pro"` as names instead of any text, and `extends` says what every plan must have, so a plan without `seats` is an error in their editor and not in your library. The `as` is there because `Object.fromEntries` forgets the names of the keys. It is the only cast, and it stays on your side.
+
+`PlanOf` gives them the type of a plan, so that they do not have to import `TaggedEnum.Infer`:
+
+```ts title="plans.ts"
+export type PlanOf<Plans> = Plans extends { is(value: unknown): value is infer Plan }
+  ? Plan
+  : never;
+```
+
+Now you can make a plan from a row, and they can match on it:
+
+```ts
+const plan = Plan.Pro({ expiresAt: row.expiresAt });
+
+badge(plan); // "Pro, 5 seats, support by email"
+```
+
+Notice that `createPlans` copies `expiresAt` by name, and does not spread the customer. A row from a database can have more columns than its type says, and one called `seats` would replace the seats of the plan.
+
+## Which one to use
+
+| You have | Use |
+| --- | --- |
+| Something that can fail | [`TaggedError`](/cerojs/docs/api/cerojs/tagged-error) |
+| Variants with methods or getters | [`TaggedClass`](/cerojs/docs/api/cerojs/tagged-class) |
+| Those classes, and you read them back from storage | [`TaggedUnion`](/cerojs/docs/api/cerojs/tagged-union) over them |
+| Variants with only data, or made from the plain objects of someone else | [`TaggedEnum`](/cerojs/docs/api/cerojs/tagged-enum) |
+| Plain objects with a `_tag` that you did not make | `matchError`, which takes any of them |
+| Names without data | A union of texts: `"draft" \| "sent"` |
+
+If you are not sure, start with `TaggedEnum`. When a variant needs a method, write the classes and join them with a `TaggedUnion`. What you stored is still valid, since both save the tag and the fields, and every `match` stays as it is. Only the lines that create a value change.

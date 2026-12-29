@@ -19,53 +19,36 @@ An order that does not exist and a variable that is `undefined` are different pr
 
 ## Business rules in the types
 
-Tagged errors often look verbose to developers who do not use `Result` or Effect. Why write a class for each thing that can go wrong, when `throw new Error("Upgrade needed")` is one line?
+Tagged errors often look verbose. Why write a class for each thing that can go wrong, when `throw new Error("Upgrade needed")` is one line?
 
-They look that way because the idea underneath rarely gets explained. It is underrated, and it is not even about errors. A [`TaggedClass`](/cerojs/docs/api/cerojs/tagged-class) lets you write your business logic in the type system, and lets the compiler check it for you.
-
-Let's take an example. You sell a product with two plans, free and pro, so you write what we have all written:
-
-```ts
-function canInvite(plan: string, members: number, seats = 0) {
-  if (plan === "pro") return members < seats;
-  return members < 1; // free
-}
-```
-
-It works, and it ships. Months later you close your first enterprise customer, with 200 seats. `"enterprise"` is not `"pro"`, so it falls to the last line, and your largest customer gets the limits of the free plan. Everything compiled.
-
-The compiler could not help, because to it a plan is just some text. So tell it what your tiers are, and what each one can do:
+Because the idea underneath is not about errors. A class with a tag is a rule of your business that the compiler can check. These are the plans of a product, and what each one can do:
 
 ```ts
 import { TaggedClass } from "cerojs";
 
 class Free extends TaggedClass("Free") {}
 class Pro extends TaggedClass("Pro")<{ seats: number }> {}
-class Enterprise extends TaggedClass("Enterprise")<{
-  seats: number;
-  sso: "saml" | "oidc";
-}> {}
 
-type Tier = Free | Pro | Enterprise;
+type Tier = Free | Pro;
 
 const capabilities = (tier: Tier) =>
   tier.match({
-    Free: () => ({ members: 1, projects: 3, audit: false }),
-    Pro: ({ seats }) => ({ members: seats, projects: 100, audit: false }),
-    Enterprise: ({ seats }) => ({ members: seats, projects: Infinity, audit: true }),
+    Free: () => ({ members: 1 }),
+    Pro: ({ seats }) => ({ members: seats }),
   });
 
 capabilities(Pro.make({ seats: 5 })).members; // 5
 ```
 
-Now it knows your pricing, and that story goes differently:
+The day you add `Enterprise` to `Tier`, every `match` stops compiling until you say what it can do.
 
-- **Nobody is forgotten.** The day you add `Team` to `Tier`, every `match` stops compiling until you say what `Team` can do. You do not search the code for `if (plan === "pro")`, and neither does your agent.
-- **Each tier has only what belongs to it.** `sso` exists in `Enterprise`, and reading it from a `Free` does not compile.
+<Callout title="Read next: Tagged Everything">
+  [Tagged Everything](/cerojs/docs/tagged-everything) explains the trick from zero, and when to use `TaggedClass`, `TaggedEnum` or `TaggedUnion`. You do not need it for the rest of this page.
+</Callout>
 
 ## Name what fails
 
-Now look at tagged errors again. Someone on the free plan invites a second person. Nothing is broken: it is one more rule of your business, so it gets a class like the others.
+Someone on the free plan invites a second person. Nothing is broken: it is one more rule of your business, so it gets a class like the others.
 
 ```ts
 import { Result, TaggedError } from "cerojs";
@@ -191,5 +174,29 @@ const loadAccount = Result.fn("loadAccount")(async function* (id: number) {
   return { user, orders };
 });
 ```
+
+## Send a failure over RPC
+
+A Durable Object or a service binding cannot return a `Result`: it is a class, and RPC carries data. Turn it into data where it leaves, and back into a result where it arrives:
+
+```ts
+// In the Durable Object
+invite(members: number) {
+  return Result.serialize(invite(this.tier, members));
+}
+
+// In the Worker
+Result.deserialize(await stub.invite(3), [UpgradeNeeded]).match({
+  Ok: (members) => `You are ${members} now`,
+  UpgradeNeeded: (e) => `${e.tier} is for ${e.limit}. Upgrade to invite more`,
+  DeserializeError: () => "Try again in a moment",
+});
+```
+
+You give `deserialize` the classes of the errors, and it does not compile when one is missing. What you get is a real `UpgradeNeeded`, with its methods and its `match`.
+
+- **The `cause` and the stack stay behind**, since they can have details that the other side should not see. Log them where it failed.
+- **`DeserializeError` means that the two sides disagree**, as during a deploy, when the Object already fails with an error that the Worker does not know.
+- **The value has to be data too.** To send a `TaggedClass` inside a result, see [Send one to a Durable Object](/cerojs/docs/tagged-everything#send-one-to-a-durable-object).
 
 Everything else a result can do is in the reference of [`Result`](/cerojs/docs/api/cerojs/result) and [`TaggedError`](/cerojs/docs/api/cerojs/tagged-error).

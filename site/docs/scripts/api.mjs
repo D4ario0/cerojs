@@ -31,6 +31,8 @@ const ROOT_PAGES = {
     'TaggedErrorInstance',
   ],
   TaggedClass: ['TaggedClass', 'TaggedClassConstructor'],
+  TaggedEnum: ['TaggedEnum', 'TaggedEnumOf'],
+  TaggedUnion: ['TaggedUnion', 'TaggedUnionOf', 'UnknownVariant'],
   Service: ['Service'],
   Panic: ['Panic', 'isPanic'],
 };
@@ -468,7 +470,8 @@ function tags(page, owner, doc) {
 const MAX_OVERLOADS = 3;
 
 /** Overloads share a heading. Those with the same comment, or without one, share a block of code too. */
-function declarationsOf(page, owner, name, nodes) {
+function declarationsOf(page, owner, name, all) {
+  const nodes = all.filter((node) => !isInternal(node));
   const blocks = [];
   for (const node of nodes) {
     let doc = docOf(node);

@@ -16,11 +16,12 @@ A page is at `https://d4ario0.github.io/cerojs/docs/<page>.md`.
 | Task | Use | From | Page |
 | --- | --- | --- | --- |
 | Return a failure, join steps that can fail | `Result` | `cerojs` | `result` |
-| Define an error, or a value with variants | `TaggedError`, `TaggedClass` | `cerojs` | `errors` |
+| Define an error | `TaggedError` | `cerojs` | `errors` |
+| Model a value that is one of several, and read it back from storage | `TaggedEnum`, `TaggedClass`, `TaggedUnion` | `cerojs` | `tagged-everything` |
 | Share a database or clients between operations | `Service` | `cerojs` | `first-service` |
 | See several modules in one Worker | all of them | `cerojs` | `example` |
 | Validate unknown input that is not text | `Schema` | `cerojs` | `api/cerojs/schema` |
-| Return a result from a Durable Object or over RPC | `Result.serialize` | `cerojs` | `api/cerojs/result` |
+| Return a result from a Durable Object or over RPC | `Result.serialize` | `cerojs` | `errors` |
 | Read JSON and check its shape | `Json` | `cerojs/encoding` | `api/encoding/json` |
 | CSV, XML, YAML, TOML, Base64, hex, ZIP, PNG, gzip | `Csv`, `Yaml`, `Zip`... | `cerojs/encoding` | `api/encoding` |
 | Call an API, with timeouts and retries | `Http`, `HttpClient` | `cerojs/http` | `api/http` |
@@ -60,6 +61,6 @@ The installed types match the project's version, so they win over a page: follow
 3. Do not put `try/catch` around cerojs. Wrap only code that throws, with `Result.try(() => call(), (cause) => DbError.make({ cause }))`.
 4. End with one `result.match({ Ok, ...tags })`. `Unknown` turns off the check for missing cases, so use it only when the rest end the same way.
 5. A `Result` is an object, so `if (result)` is always true. Check `result.ok`.
-6. Do not return a `Result` over RPC. Use `Result.serialize`, and `Result.deserialize(data, [ErrorClasses])` on the other side.
+6. Do not return a `Result` over RPC. Use `Result.serialize`, and `Result.deserialize(data, [ErrorClasses])` on the other side. A `TaggedClass` or `TaggedEnum` value goes as `{ ...value }`, and comes back with `Plan.from(data)`.
 7. Pass clients and bindings as arguments. Keep nothing in module variables that must outlive the request.
 8. Look in the table before you add a dependency or write a helper.

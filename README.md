@@ -43,6 +43,8 @@ The size is what importing only that module adds to an app, in KB, bundled with 
 | [`Result`](https://d4ario0.github.io/cerojs/docs/api/cerojs/result) | Operations that can fail | 2.4 |
 | [`TaggedError`](https://d4ario0.github.io/cerojs/docs/api/cerojs/tagged-error) | The ways they fail | 2.4 |
 | [`TaggedClass`](https://d4ario0.github.io/cerojs/docs/api/cerojs/tagged-class) | Classes with a tag | 0.4 |
+| [`TaggedEnum`](https://d4ario0.github.io/cerojs/docs/api/cerojs/tagged-enum) | Variants without writing classes | 2.7 |
+| [`TaggedUnion`](https://d4ario0.github.io/cerojs/docs/api/cerojs/tagged-union) | Tagged classes, read back from data | 2.5 |
 | [`Panic`](https://d4ario0.github.io/cerojs/docs/api/cerojs/panic) | Bugs | 0.4 |
 | [`Schema`](https://d4ario0.github.io/cerojs/docs/api/cerojs/schema) | Checking input with Zod, Valibot or any Standard Schema | 2.7 |
 | [`Service`](https://d4ario0.github.io/cerojs/docs/api/cerojs/service) | Operations that share their dependencies | 2.4 |
