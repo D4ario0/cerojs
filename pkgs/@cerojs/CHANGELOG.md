@@ -1,5 +1,16 @@
 # cerojs
 
+## 0.2.0
+
+### Minor Changes
+
+- 43ebd76: An `Fsm` fails with the `UnknownVariant` of `TaggedUnion` for saved data that is not one of its states. `Fsm.UnknownState` is gone: rename the `UnknownState` case of a `match` to `UnknownVariant`. Its `revive` is now called `from`, as in `TaggedUnion`. A state whose class has a constructor that does not take its data no longer compiles, since its saved data came back wrong, and a state with fields in the body of its class can now be read back.
+- 43ebd76: `TaggedEnum` makes the variants of a value from functions, without a class for each. `TaggedUnion` joins the classes of `TaggedClass`. Both have `from`, which makes a value again from stored data or fails with an `UnknownVariant`, `is`, and `variants` for `Fsm.define`. `TaggedUnion.Data` and `TaggedEnum.Data` are the types of the plain data, for the arguments of an RPC method.
+
+### Patch Changes
+
+- 43ebd76: `Result.serialize` of a value of a `TaggedClass` no longer compiles in `Result.deserialize`, since RPC refuses it. Send its data with `result.map(value => ({ ...value }))`.
+
 ## 0.1.1
 
 ### Patch Changes
