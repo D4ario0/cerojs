@@ -119,3 +119,11 @@ describe("Compression", () => {
     expect(read).toBeLessThan(10_000); // stopped, not read to the end
   });
 });
+
+it("ends, and throws what the source generator throws", async () => {
+  const source = (async function* () {
+    yield new Uint8Array(1);
+    throw new Error("disk");
+  })();
+  await expect(Compression.compressStream(source, "gzip").toArray()).rejects.toThrow("disk");
+});

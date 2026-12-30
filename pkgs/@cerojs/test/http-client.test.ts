@@ -250,3 +250,12 @@ describe("HttpClient", () => {
     expect(sent).toEqual([]);
   });
 });
+
+it("times out while a token function hangs", async () => {
+  const api = HttpClient.make(base, {
+    auth: { type: "bearer", token: () => new Promise<string>(() => {}) },
+    timeoutMs: 20,
+    routes: { get: HttpClient.get("/users") },
+  });
+  await expectError(api.get(), "TimeoutError");
+});

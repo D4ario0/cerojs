@@ -66,3 +66,11 @@ it("compact drops null and undefined, keeps falsy values, typed", () => {
     c: Number.NaN,
   });
 });
+
+it("equals does not confuse objects that hide their content", () => {
+  expect(Obj.equals(new URL("https://a.dev"), new URL("https://b.dev"))).toBe(false);
+  expect(Obj.equals(new URL("https://a.dev"), new URL("https://a.dev"))).toBe(true);
+  expect(Obj.equals(new Blob(["a"]), new Blob(["b"]))).toBe(false);
+  class Empty {}
+  expect(Obj.equals(new Empty(), new Empty())).toBe(true);
+});

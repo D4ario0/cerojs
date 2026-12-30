@@ -316,3 +316,12 @@ z.close()
     expect(new TextDecoder().decode(await expectOk(files[0]!.bytes()))).toBe("hello from python\n");
   });
 });
+
+it("fails, and ends, when a content generator throws", async () => {
+  const content = (async function* () {
+    yield new Uint8Array(1);
+    throw new Error("disk");
+  })();
+  const error = await expectError(Zip.write([{ path: "a", content }]).toArray(), "ZipError");
+  expect(error.message).toContain("disk");
+});

@@ -237,20 +237,30 @@ function pipeThrough<E>(
       const transform = made.value;
       const writer = transform.writable.getWriter();
       let sourceFailure: { readonly error: E } | undefined;
+      // What the source threw instead of giving an error item.
+      let thrown: { readonly cause: unknown } | undefined;
 
       const pump = (async () => {
-        for await (const item of source) {
-          if (!item.ok) {
-            sourceFailure = { error: item.error };
-            break;
+        try {
+          for await (const item of source) {
+            if (!item.ok) {
+              sourceFailure = { error: item.error };
+              break;
+            }
+            const written = await Result.try(() =>
+              writer.write(item.value as Uint8Array<ArrayBuffer>),
+            );
+            if (!written.ok) break; // the reader side closed or errored first
           }
-          const written = await Result.try(() =>
-            writer.write(item.value as Uint8Array<ArrayBuffer>),
-          );
-          if (!written.ok) break; // the reader side closed or errored first
+        } catch (cause) {
+          thrown = { cause };
         }
         await Result.try(() =>
-          sourceFailure ? writer.abort(sourceFailure.error) : writer.close(),
+          thrown
+            ? writer.abort(thrown.cause)
+            : sourceFailure
+              ? writer.abort(sourceFailure.error)
+              : writer.close(),
         );
       })();
 
@@ -263,10 +273,14 @@ function pipeThrough<E>(
       );
       try {
         for await (const chunk of reading) {
-          if (!chunk.ok) return yield Result.error(chunk.error);
+          if (!chunk.ok) {
+            if (thrown) break;
+            return yield Result.error(chunk.error);
+          }
           yield chunk.value;
         }
         await pump;
+        if (thrown) throw thrown.cause;
         if (sourceFailure) yield Result.error(sourceFailure.error);
       } finally {
         await pump;

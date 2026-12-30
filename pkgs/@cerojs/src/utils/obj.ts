@@ -78,8 +78,11 @@ export function omit<T extends object, K extends keyof T>(
  * - Only string keys of objects count.
  * - Functions are equal only if they are the same reference.
  *
- * Do not use `equals` for objects that keep data in private or internal fields, such as `URL` or `Temporal`
- * values. `equals` cannot see those fields, so two different values can be equal. Compare their text instead. For
+ * An object with a class and no enumerable string keys, such as a `URL` or a `Temporal` value, compares by
+ * `toString()`. A platform object without its own `toString`, such as a `Blob`, equals only itself.
+ *
+ * `equals` cannot see private fields. So two instances of your class can be equal when their private data
+ * differs. For
  * errors, `equals` compares name, message and enumerable properties. So it ignores the `cause` of `new Error`.
  */
 export function equals(a: unknown, b: unknown): boolean {
@@ -132,6 +135,12 @@ function same(a: unknown, b: unknown, seen: Map<object, object>): boolean {
 
   const keys = Object.keys(a);
   if (keys.length !== Object.keys(b).length) return false;
+  // An object with a class and no keys keeps its content where `equals` cannot read it, such as a `URL`.
+  const prototype = Object.getPrototypeOf(a);
+  if (keys.length === 0 && prototype !== Object.prototype && prototype !== null) {
+    if (a.toString !== Object.prototype.toString) return String(a) === String(b);
+    if (Symbol.toStringTag in a) return false; // a platform object, such as a `Blob`
+  }
   for (const key of keys) {
     if (!Object.hasOwn(b, key)) return false;
     if (!same((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], seen))

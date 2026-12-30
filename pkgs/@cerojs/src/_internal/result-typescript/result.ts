@@ -941,7 +941,8 @@ export class Result<Value, Err, Ok extends boolean = boolean> {
    * The value, or what `onFailure` makes from the error. `onFailure` runs only for a failure, and gets the error.
    * {@link Result.getOrDefault} takes a fixed value instead.
    *
-   * When `onFailure` is an `async` function, `getOrElse` returns a promise, also for a success.
+   * When `onFailure` returns a promise, `await` what `getOrElse` returns. For a success, it is a promise only if
+   * `onFailure` is declared `async`.
    *
    * @param onFailure - Gets the error and returns the value to use in its place.
    *
@@ -960,7 +961,7 @@ export class Result<Value, Err, Ok extends boolean = boolean> {
   getOrElse<This extends AnyResult, Else>(
     this: This,
     onFailure: (error: InferError<This>) => Else,
-  ): Else extends Promise<infer U> ? Promise<Value | U> : Value | Else {
+  ): Else extends Promise<infer U> ? Value | Promise<Value | U> : Value | Else {
     if (isAsyncFn(onFailure)) {
       return (this.success ? Promise.resolve(this._value) : onFailure(this._error)) as any;
     }

@@ -21,8 +21,8 @@ import { call, canArriveTwice, notSent, type HttpOptions } from "./http.ts";
 /**
  * The `authorization` header. If `token` is a function, the client calls it before each try, so it can return a fresh token.
  *
- * If the function throws or rejects, that try fails with a `FetchError`. `timeoutMs` and `signal` do not stop
- * the function, so give the function its own timeout.
+ * If the function throws or rejects, that try fails with a `FetchError`. `timeoutMs` and `signal` end the call
+ * while it waits for the function. They do not cancel the work that the function started.
  */
 export type Auth =
   | { readonly type: "bearer"; readonly token: string | (() => string | Promise<string>) }
@@ -204,6 +204,22 @@ async function send(
   return output ? answer.json(output as StandardSchemaV1) : answer;
 }
 
+/** Wait for `value`, and reject with the reason of `signal` if that aborts first. */
+async function unlessAborted<T>(value: T | Promise<T>, signal?: AbortSignal | null): Promise<T> {
+  if (!signal) return value;
+  let stop!: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    stop = () => reject(signal.reason);
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
+  });
+  try {
+    return await Promise.race([value, aborted]);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
 /** Inside `fetch`, so that each try asks for the token again. */
 const authorized =
   (auth: Auth, send: HttpOptions["fetch"]): HttpOptions["fetch"] =>
@@ -212,7 +228,8 @@ const authorized =
     if (auth.type === "basic")
       headers.set("authorization", `Basic ${encode(`${auth.username}:${auth.password}`)}`);
     else {
-      const token = typeof auth.token === "function" ? await auth.token() : auth.token;
+      const token =
+        typeof auth.token === "function" ? await unlessAborted(auth.token(), init.signal) : auth.token;
       headers.set("authorization", `Bearer ${token}`);
     }
     const sent = { ...init, headers };
