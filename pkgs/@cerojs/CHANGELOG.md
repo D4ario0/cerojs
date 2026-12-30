@@ -1,5 +1,12 @@
 # cerojs
 
+## 0.2.1
+
+### Patch Changes
+
+- 753e474: Rewrite and expand the TSDoc and the guide: clearer sentences, and the errors and limits of each function.
+- ea38bd5: Fix four bugs: compression and ZIP writing no longer hang when a source throws, `timeoutMs` and `signal` end a call that waits for an auth token, `Obj.equals` tells apart objects such as two `URL`s, and the type of `getOrElse` no longer promises a `Promise` that a success does not give.
+
 ## 0.2.0
 
 ### Minor Changes
