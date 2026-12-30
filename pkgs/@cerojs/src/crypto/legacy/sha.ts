@@ -1,11 +1,12 @@
 /**
- * SHA-1 and SHA-256 (FIPS 180-4) without a promise, for the key derivation of `.p12` files: it hashes 20 or
- * 32 bytes thousands of times, which is too slow to await one by one. For anything else use `Hash`.
+ * SHA-1 and SHA-256 (FIPS 180-4) without a promise, for the key derivation of `.p12` files. That derivation
+ * hashes 20 or 32 bytes thousands of times, and one `await` per hash is too slow. For other uses, use `Hash`.
  */
 import { nodeCrypto, type NativeOptions } from "../../_internal/node-crypto.ts";
 import { Result } from "../../result.ts";
 
-// Working memory shared by every call, which cannot overlap. Making it for each hash took most of the time.
+// All calls share this working memory. They are synchronous, so they cannot overlap. Allocating it for each
+// hash took most of the time.
 const w = /* @__PURE__ */ new Int32Array(80);
 const state = /* @__PURE__ */ new Int32Array(8);
 
@@ -208,8 +209,9 @@ interface NodeHash {
 }
 
 /**
- * The function to hash with. It is ours unless `native` is `true`: for thousands of short hashes that of
- * `node:crypto` took twice as long in Node, and four times in Workers.
+ * Return the hash function. The boolean option `native` is `false` by default and gives the TypeScript code.
+ * With `true`, it gives `node:crypto` where that works. For thousands of short hashes, `node:crypto` took twice
+ * as long in Node and four times as long in Workers.
  */
 export function sha(algorithm: keyof typeof ours, { native = false }: NativeOptions = {}): Sha {
   const node = native ? nodeCrypto<NodeHash>() : undefined;

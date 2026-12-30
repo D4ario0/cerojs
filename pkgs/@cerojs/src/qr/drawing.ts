@@ -1,23 +1,23 @@
 import { check, checkMargin, runs, type Rect } from "../_internal/draw/common.ts";
 
-/** Rows of modules, the squares of the code: `true` is dark. */
+/** Rows of modules, which are the small squares of the code. `true` is a dark module. */
 export type Matrix = readonly (readonly boolean[])[];
 
-/** One of the three large squares, 7 modules wide, by its top left module. */
+/** One of the three large corner squares, 7 modules wide. `x` and `y` locate its top left module. */
 export interface Finder {
   readonly corner: "topLeft" | "topRight" | "bottomLeft";
   readonly x: number;
   readonly y: number;
 }
 
-/** A QR code as plain data. It has no margin: the renderer adds it. */
+/** A QR code as plain data, without a margin. The renderer adds the margin. */
 export interface Drawing {
   readonly modules: Matrix;
   readonly finders: readonly Finder[];
 }
 
 /**
- * Draws a QR code. Write your own for another output: `Out` can be anything.
+ * Draws a QR code. Write your own renderer for another output format. `Out` can be any type.
  *
  * @example
  * ```ts
@@ -33,7 +33,7 @@ export interface Renderer<Out> {
 export const MARGIN = 4;
 export const SCALE = 4;
 
-/** The side of the image, and its rectangles, in modules. Those for which `skip` is true are left out. */
+/** The side of the image and its rectangles, in modules. `layout` omits the modules for which `skip` is true. */
 export function layout(
   { modules }: Drawing,
   margin = MARGIN,

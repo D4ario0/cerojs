@@ -1,12 +1,12 @@
 /**
- * A `Ref` that is saved in the browser.
+ * A `Ref` that the browser saves.
  *
- * `localStorage` only holds text, throws when it is full or blocked, and tells the other tabs about a change
- * but not your own. This keeps a typed value, and everyone who uses the key hears of every change.
+ * `localStorage` holds only text, throws when it is full or blocked, and reports a change to other tabs but not to
+ * your own tab. `stored` keeps a typed value, and every subscriber of the key gets every change.
  *
- * In `localStorage`, it is there on the next visit and in the other tabs. With `session`, it lasts as long as
- * the tab. It never throws: when the browser blocks storage or it is full, the value lasts as long as the
- * page.
+ * By default the value is in `localStorage`, so the next visit and other tabs see it. With `session: true` the value
+ * is in `sessionStorage`, and lasts as long as the tab. A blocked or full storage does not make `stored` throw.
+ * Then the value lasts only as long as the page.
  *
  * @example
  * ```ts
@@ -17,11 +17,11 @@
  *
  * const draft = stored("app:draft", "", { session: true }); // survives a reload, not closing the tab
  *
- * // React. The last one is what the server renders
+ * // React. The third argument gives the value that the server renders
  * const value = useSyncExternalStore(theme.subscribe, theme.get, () => "light");
  * ```
  *
- * @example Svelte needs no hook, since what `stored` gives is a store
+ * @example Svelte needs no hook, because `stored` returns a store
  * ```svelte
  * <script lang="ts">
  *   import { stored } from "cerojs/browser/storage";
@@ -39,9 +39,9 @@
 
 import * as Ref from "../../state/ref/index.ts";
 
-/** How long to keep the value. */
+/** The options for where to save the value. */
 export interface Options {
-  /** Save in `sessionStorage`: for this tab only, until it is closed. Default: `false`, in `localStorage`. */
+  /** `true` saves in `sessionStorage`, for this tab until it closes. Default: `false`, in `localStorage`. */
   readonly session?: boolean;
 }
 
@@ -49,11 +49,11 @@ type Area = "localStorage" | "sessionStorage";
 
 interface Entry {
   readonly ref: Ref.Ref<any>;
-  /** Take the text that another document saved. */
+  /** Apply the text that another document saved. */
   receive(text: string | null): void;
 }
 
-/** One for each key, so everyone who asks for it in the page shares the same `Ref`. Not used on a server. */
+/** One entry for each key, so all callers in the page share one `Ref`. A server does not use these maps. */
 const entries: Record<Area, Map<string, Entry>> = {
   localStorage: /* @__PURE__ */ new Map(),
   sessionStorage: /* @__PURE__ */ new Map(),
@@ -61,14 +61,16 @@ const entries: Record<Area, Map<string, Entry>> = {
 let listening = false;
 
 /**
- * The saved value of a key, or `initial` when there is none. The same key gives the same `Ref`, so you can
- * call it inside a component. Values are saved as JSON, and `undefined` removes the key. So does a value that JSON
- * cannot hold, such as a `BigInt`: it lasts as long as the page.
+ * A `Ref` with the saved value of a key, or `initial` when the key has no value. In a browser, the same key returns
+ * the same `Ref`, so you can call `stored` inside a component. On a server, each call returns a new `Ref`.
  *
- * The type is a promise of yours, as nothing checks what was saved. When the shape changes, change the key.
+ * `stored` saves values as JSON. Setting `undefined` removes the key. Setting a value that JSON cannot write, such
+ * as a `BigInt`, also removes the key. Such a value lasts only as long as the page.
+ *
+ * `stored` does not check the saved value against the type `A`. When the shape of `A` changes, use a new key.
  */
 export function stored<A>(key: string, initial: A, { session = false }: Options = {}): Ref.Ref<A> {
-  // A server has many users, and must not share a value between them.
+  // A server has many users, and must not share a value between users.
   if (typeof window === "undefined") return Ref.make(initial);
   if (!listening) window.addEventListener("storage", receive);
   listening = true;
@@ -102,8 +104,8 @@ function open<A>(area: Area, key: string, initial: A): Entry {
 }
 
 /**
- * The other tabs tell of their changes to `localStorage`, and the iframes of this one of both. The key is
- * `null` when one clears everything.
+ * Handle `storage` events: from other tabs for `localStorage`, and from iframes of this tab for both storages. The
+ * key is `null` when a document clears the storage.
  */
 function receive({ key, newValue, storageArea }: StorageEvent): void {
   for (const area of ["localStorage", "sessionStorage"] as const) {

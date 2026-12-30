@@ -1,22 +1,24 @@
 /**
- * `fetch` with errors as values, a timeout and retries, and a way to read the answer in the same line.
+ * `fetch` with errors as values, a timeout, retries, and a way to read the response in the same line.
  *
- * On its own, `fetch` has three surprises, and most projects meet them in production. A server that does not
- * answer keeps you waiting. A 404 or a 500 is a success, so its error page goes on to your JSON parser. And
- * once you add a retry, a payment that did arrive is sent again, and the customer pays twice.
+ * Plain `fetch` has three surprises that most projects find in production:
+ *
+ * - A server that does not respond keeps you waiting.
+ * - A 404 or a 500 is a success, so your JSON parser receives the error page.
+ * - A retry that you add can resend a payment that already arrived, and the customer pays twice.
  *
  * | | `fetch` | `Http` |
  * | --- | --- | --- |
- * | The server does not answer | Waits | `TimeoutError` after `timeoutMs`, which also covers the retries and the body |
- * | It answers 404 or 500 | A success | `StatusError`, with the `response` unread |
- * | It answers 429 or 503 | Up to you | Tries again when `Retry-After` says, or after a random wait that grows |
- * | You retry a `post` | Can arrive twice | Needs an `Idempotency-Key`, or it is a `FetchError` and nothing is sent |
- * | The body is not what you expected | `any` | `JsonError` or `SchemaError` |
+ * | The server does not respond | Waits | With `timeoutMs`: `TimeoutError`. The limit also covers retries and the body |
+ * | The server answers 404 or 500 | A success | `StatusError`, with the `response` unread |
+ * | The server answers 429 or 503 | You write the retry | With `retry`: waits for `Retry-After`, or a random, growing time |
+ * | You retry a `post` | Can arrive twice | Needs an `Idempotency-Key`. Without it: `FetchError`, and nothing is sent |
+ * | The body has the wrong shape | `any` | With `json(schema)`: `JsonError` or `SchemaError` |
  *
- * The rest is what you know: the options are those of `fetch`, and without `json`, `text` or `bytes` you get the
- * native `Response`.
+ * The other options are those of `fetch`. If you do not call `json`, `text` or `bytes`, you get the native
+ * `Response`.
  *
- * It is for requests you send. To read one you receive, use what you have:
+ * `Http` is for requests that you send. To read a request that you receive, use the platform and `cerojs/encoding`:
  * `Json.decode(Order, await request.text())`.
  *
  * @example
@@ -38,7 +40,7 @@
  * });
  * ```
  *
- * @example Retry a payment without charging twice. After a timeout you do not know if it arrived, so say that
+ * @example Retry a payment without charging twice. After a timeout you do not know if the payment arrived, so tell the user that
  * ```ts
  * import { Http } from "cerojs/http";
  * import * as v from "valibot";
@@ -47,7 +49,7 @@
  *
  * const receipt = await Http.post("https://api.example.com/payments", {
  *   json: payment,
- *   headers: { "idempotency-key": payment.id }, // the same in each try, so the server knows it
+ *   headers: { "idempotency-key": payment.id }, // the same in each try, so the server recognizes a repeat
  *   timeoutMs: 10_000,
  *   retry: { times: 3 },
  * }).json(Receipt);
@@ -59,7 +61,7 @@
  * });
  * ```
  *
- * @example Read what an error says. The body of a StatusError is still there
+ * @example Read the reason of an error. The body of a StatusError is still unread
  * ```ts
  * const created = await Http.post(url, { json: order });
  * if (!created.ok && created.error._tag === "StatusError") {

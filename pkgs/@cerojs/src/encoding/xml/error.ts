@@ -1,8 +1,9 @@
 import { TaggedError } from "../../tagged-error.ts";
 
 /**
- * The text is not well-formed XML or exceeds a limit, or an element cannot be written because of an
- * invalid name or character. Reading errors say where.
+ * Reading failed because the text is not well-formed XML or exceeds a limit. Or writing an element failed
+ * because of an invalid name or character, or an unsupported attribute. Most reading errors have `line` and
+ * `column`.
  */
 export class XmlError
   extends /* @__PURE__ */ TaggedError("XmlError")<{

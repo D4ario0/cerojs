@@ -1,12 +1,13 @@
 /**
- * Read and write JSON, and check its shape in the same step.
+ * Read and write JSON, and validate the shape of the data in one call.
  *
- * `JSON.parse` throws when the text is wrong, and gives you `any` when it is not. So a bad request becomes a
- * 500, and a missing field becomes an `undefined` three functions later. `decode` answers both where the data
- * comes in: text that is not JSON is a `JsonError`, and JSON of another shape is a `SchemaError`.
+ * `JSON.parse` throws for invalid text and returns `any` for valid text. A bad request then becomes a 500
+ * response. A missing field becomes an `undefined` that fails later, far from the input. `decode` checks both
+ * problems when the data arrives. Text that is not JSON is a `JsonError`. JSON with the wrong shape is a
+ * `SchemaError`.
  *
- * Writing fails with a `NotWritable`: for a cycle or a `BigInt`, where `JSON.stringify` throws, and for a function,
- * where it returns `undefined` and the type says `string`.
+ * `stringify` fails with a `NotWritable` for a cycle or a `BigInt`, where `JSON.stringify` throws. It also fails
+ * for a function as the whole value. `JSON.stringify` then returns `undefined`, although its type says `string`.
  *
  * @example
  * ```ts
@@ -40,7 +41,7 @@ export class JsonError
     message: string;
   }> {}
 
-/** Parse JSON text. The value is `unknown`: use {@link decode} to validate it in the same step. */
+/** Parse JSON text. The result type is `unknown`. To validate the data in the same call, use {@link decode}. */
 export const parse = (text: string): Result<unknown, JsonError> =>
   Result.try(
     () => JSON.parse(text) as unknown,
@@ -48,8 +49,8 @@ export const parse = (text: string): Result<unknown, JsonError> =>
   );
 
 /**
- * Parse JSON text and validate it with a synchronous Standard Schema. An asynchronous one is a `SchemaError`:
- * pass the result of {@link parse} to `Schema.parseAsync`.
+ * Parse JSON text and validate the data with a synchronous Standard Schema. An asynchronous schema gives a
+ * `SchemaError`. For an asynchronous schema, pass the value from {@link parse} to `Schema.parseAsync`.
  */
 export const decode = <S extends StandardSchemaV1>(
   schema: S,
@@ -60,8 +61,17 @@ export const decode = <S extends StandardSchemaV1>(
 };
 
 /**
- * Write a value as JSON, with the rules of `JSON.stringify`. A cycle, a `BigInt`, `undefined`, a function and a
- * symbol have no JSON form.
+ * Write a value as JSON, with the rules of `JSON.stringify`. These values give a `NotWritable`:
+ *
+ * - a cycle or a `BigInt`, anywhere in the value
+ * - `undefined`, a function or a symbol as the whole value
+ *
+ * `stringify` changes some values without an error:
+ *
+ * - It omits a property whose value is `undefined`, a function or a symbol.
+ * - In an array, it writes those three as `null`.
+ * - It writes `NaN` and `Infinity` as `null`.
+ * - It writes a `Map` or a `Set` as `{}`.
  */
 export const stringify = (value: unknown): Result<string, NotWritable> =>
   writing("JSON", () => {

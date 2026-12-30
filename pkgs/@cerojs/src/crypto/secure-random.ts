@@ -1,11 +1,12 @@
 /**
- * Random bytes, numbers and ids that nobody can guess.
+ * Random bytes, numbers and ids, made with the random generator of the platform.
  *
- * The next numbers of `Math.random()` can be worked out from a few of the last, so a reset link made with it
- * can be guessed. For a token use `text`. It takes no length, an idea of Go, so you cannot make a weak one.
+ * An attacker can compute future results of `Math.random()` from a few earlier results. So an attacker can
+ * guess a reset link that uses it. For a token, use `text`. `text` takes no length, an idea from Go, so you
+ * cannot make a weak token.
  *
- * `uuidV7` and `ulid` start with the time, so they sort by when they were made, which suits the primary key of
- * a table. They are not secrets: each one made in the same millisecond is the previous plus one.
+ * `uuidV7` and `ulid` start with the time, so they sort by creation time. That suits the primary key of a
+ * table. They are not secrets: within one millisecond, each id is the previous id plus one.
  *
  * @example
  * ```ts
@@ -25,7 +26,10 @@ import { uniformInt } from "../_internal/uniform-int.ts";
 import { Result } from "../result.ts";
 import { CryptoError } from "./errors.ts";
 
-/** Random bytes, for a key, a salt or anything else that nobody may guess. */
+/**
+ * Random bytes for a key, a salt or another secret. A negative or non-integer `size`, or a size that the
+ * platform cannot allocate, is a `CryptoError`.
+ */
 export const randomBytes = (size: number): Result<Uint8Array<ArrayBuffer>, CryptoError> =>
   checkInteger("SecureRandom.randomBytes", "a size", size, 0, Number.MAX_SAFE_INTEGER).flatMap(() =>
     Result.try(
@@ -47,7 +51,7 @@ const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
  */
 export const text = (): string => Array.from(random(26), (byte) => BASE32[byte & 31]).join("");
 
-/** Random 32-bit numbers, asked for in batches. */
+/** A source of random 32-bit numbers, which gets `size` of them from the platform at a time. */
 function words(size: number) {
   const buffer = new Uint32Array(size);
   let index = size;
@@ -60,7 +64,11 @@ function words(size: number) {
   };
 }
 
-/** An integer from `min` to `max`, all equally likely. `halfOpen` leaves `max` out, as for an index. */
+/**
+ * A random integer from `min` to `max`, both included, all equally likely. The boolean option `halfOpen`
+ * excludes `max` when `true`, as for an array index. It is `false` by default. Bounds that are not safe
+ * integers, or a range with no integer, are a `CryptoError`.
+ */
 export function intBetween(
   min: number,
   max: number,
@@ -74,7 +82,7 @@ export function intBetween(
   ).map(() => uniformInt(words(2), min, high));
 }
 
-/** A copy in random order. */
+/** A copy of `items` in random order. */
 export function shuffle<T>(items: Iterable<T>): T[] {
   const copy = Array.from(items);
   if (copy.length < 2) return copy;
@@ -98,8 +106,9 @@ export function uuidV4(): string {
 }
 
 /**
- * Ids of 48 bits of time and `bits` more, that never go down within an isolate: while the clock does not
- * advance, as during a request in Workers, or goes back, the last one is increased by one.
+ * Make a generator of ids, each with 48 bits of time and `bits` random bits. The ids never decrease within an
+ * isolate. If the clock does not advance, as during a request in Workers, or goes back, the generator adds one
+ * to the last id.
  */
 function ordered(bits: bigint, encode: (time: bigint, suffix: bigint) => string): () => string {
   const mask = (1n << bits) - 1n;
@@ -117,7 +126,10 @@ function ordered(bits: bigint, encode: (time: bigint, suffix: bigint) => string)
   };
 }
 
-/** A UUID that sorts by the time it was made. */
+/**
+ * A UUID that sorts by creation time, for a primary key. It is not a secret: it shows the time, and an attacker
+ * can guess the next one. For a token, use `text`.
+ */
 export const uuidV7: () => string = /* @__PURE__ */ ordered(74n, (time, suffix) => {
   const id =
     (time << 80n) |
@@ -130,7 +142,10 @@ export const uuidV7: () => string = /* @__PURE__ */ ordered(74n, (time, suffix) 
 
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-/** A ULID: 26 characters that sort by the time it was made. */
+/**
+ * A ULID: 26 characters that sort by creation time. It is not a secret: it shows the time, and an attacker can
+ * guess the next one. For a token, use `text`.
+ */
 export const ulid: () => string = /* @__PURE__ */ ordered(80n, (time, suffix) => {
   let id = (time << 80n) | suffix;
   let text = "";

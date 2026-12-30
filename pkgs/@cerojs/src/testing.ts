@@ -1,12 +1,12 @@
 /**
- * Get the value or the error out of a result in a test, typed, or fail the test.
+ * `expectOk` and `expectError` return the typed value or error of a result, or fail the test.
  *
- * A test of a result needs to look inside it. Written by hand, that is an `if (result.ok)` around the
- * `expect`, and when the result fails the `expect` never runs and the test passes. These two fail instead, and
- * say with which error.
+ * A hand-written `if (result.ok)` around an `expect` has a flaw. When the result fails, the `expect` never runs
+ * and the test passes. `expectOk` and `expectError` fail the test instead, and the failure message shows the
+ * actual outcome.
  *
- * They work in any runner that reports thrown errors, and compare nothing themselves: pass what they return to
- * your `expect`.
+ * Both functions work in any test runner that reports thrown errors. They do not compare values: pass the returned
+ * value to your `expect`.
  *
  * @example
  * ```ts
@@ -46,7 +46,7 @@ function describe(value: unknown): string {
 type Fail = (message: string, cause: unknown) => never;
 
 /**
- * Run `read` on the settled result. The stack is captured before awaiting and starts at the caller,
+ * Run `read` on the settled result. `settle` captures the stack before it awaits. The stack starts at the caller,
  * so the runner points at the line in the test.
  */
 function settle(
@@ -69,8 +69,8 @@ function settle(
 }
 
 /**
- * Return the value of a successful result. A failure fails the test, with the error as `cause`.
- * Takes a `Result`, or an `AsyncResult` or promise of one, which you `await`.
+ * Return the value of a successful result. A failed result fails the test, with its error as `cause`.
+ * `expectOk` takes a `Result`, an `AsyncResult` or a promise of a `Result`. `await` the call for the last two.
  *
  * @category assertions
  */
@@ -84,9 +84,9 @@ export function expectOk<R extends Outcome>(
 }
 
 /**
- * Return the error of a failed result. With a tag, the error must have that tag and its type is
- * narrowed to it. A tag the result cannot fail with does not compile. A success, or another error,
- * fails the test.
+ * Return the error of a failed result. With the `tag` argument, the error must have that `_tag`, and the return type
+ * narrows to that error. A tag that is not in the error type does not compile. A success fails the test. With
+ * `tag`, an error with another tag also fails the test.
  *
  * @category assertions
  */

@@ -5,8 +5,8 @@ import { InvalidBarcode, WrongCheckDigit } from "./errors.ts";
 import { Linear, type Encoded } from "./linear.ts";
 
 /**
- * Widths of the digits 0 to 9 in number set A. Set C has the same ones with the colors swapped, and set B is
- * set C mirrored.
+ * Widths of the digits 0 to 9 in number set A. Set C has the same widths with swapped colors, and set B mirrors
+ * set C.
  */
 const DIGITS = ["3211", "2221", "2122", "1411", "1132", "1231", "1114", "1312", "1213", "3112"];
 
@@ -37,7 +37,7 @@ function encode(
     });
   }
 
-  // The first of the 13 digits has no bars: it chooses the sets of the left half.
+  // The first of 13 digits has no bars. It chooses the number sets of the left half.
   const bars = length === 13 ? text.slice(1) : text;
   const parity = length === 13 ? PARITY[Number(text[0])]! : 0;
   const half = bars.length / 2;
@@ -51,9 +51,9 @@ function encode(
   return Result.ok({ widths, text });
 }
 
-/** The barcode of products in shops. */
+/** The EAN-13 barcode, for retail products. */
 export class Ean13 extends Linear {
-  /** Encode 12 digits, or 13 with the check digit. */
+  /** Encode 12 digits, or 13 digits with the check digit. A wrong check digit is a `WrongCheckDigit`. */
   static encode(digits: string): Result<Ean13, InvalidBarcode | WrongCheckDigit> {
     return encode(digits, 13).map(
       (encoded) =>
@@ -74,9 +74,9 @@ export class Ean13 extends Linear {
   }
 }
 
-/** The short barcode of products in small packages. */
+/** The EAN-8 barcode, the short barcode for small packages. */
 export class Ean8 extends Linear {
-  /** Encode 7 digits, or 8 with the check digit. */
+  /** Encode 7 digits, or 8 digits with the check digit. A wrong check digit is a `WrongCheckDigit`. */
   static encode(digits: string): Result<Ean8, InvalidBarcode | WrongCheckDigit> {
     return encode(digits, 8).map(
       (encoded) =>
@@ -96,11 +96,11 @@ export class Ean8 extends Linear {
   }
 }
 
-/** The barcode of products in North America. */
+/** The UPC-A barcode, for retail products in North America. */
 export class UpcA extends Linear {
-  /** Encode 11 digits, or 12 with the check digit. */
+  /** Encode 11 digits, or 12 digits with the check digit. A wrong check digit is a `WrongCheckDigit`. */
   static encode(digits: string): Result<UpcA, InvalidBarcode | WrongCheckDigit> {
-    // The bars of the first and the last digit are as long as the guards.
+    // The bars of the first and last digits are as long as the guard bars.
     return encode(digits, 12).map(
       (encoded) =>
         new UpcA(

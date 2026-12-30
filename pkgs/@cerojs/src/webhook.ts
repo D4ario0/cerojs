@@ -1,17 +1,22 @@
 /**
- * Sign the webhooks you send and check the ones you receive, in the format of [Standard
+ * Sign the webhooks that you send and check the webhooks that you receive, in the format of [Standard
  * Webhooks](https://github.com/standard-webhooks/standard-webhooks).
  *
- * The address of a webhook is public, so anyone who finds it can post "this order was paid". A signature says
- * who sent it, and it is easy to check one badly. Compare it with `===`, and the time that takes helps to
- * guess it. Parse the body first, and it never matches. Forget the date, and someone can send an old one
- * again. `verify` takes care of the three.
+ * The URL of a webhook is public, so anyone who finds it can post "this order was paid". A signature proves who
+ * sent a webhook, but it is easy to check a signature wrongly:
  *
- * It is the symmetric scheme (`v1`): HMAC-SHA256 over the id, the time and the body, with a `whsec_` secret
- * both sides know. Signatures of other schemes, such as `v2a`, are ignored.
+ * - With `===`, the time of the comparison helps an attacker to guess the signature.
+ * - If you parse the body and write it again, the signature no longer matches.
+ * - Without a check of the date, an attacker can send an old webhook again.
  *
- * A sender repeats a webhook with the same `id` until you answer with a 2xx, so store the ids you handled:
- * nothing here remembers them.
+ * `verify` avoids all three: it compares in constant time, checks the body as you pass it, and checks the
+ * timestamp.
+ *
+ * `Webhook` uses the symmetric scheme (`v1`): HMAC-SHA256 over the id, the timestamp and the body, with a
+ * `whsec_` secret that both sides know. `verify` ignores signatures of other schemes, such as `v2a`.
+ *
+ * A sender repeats a webhook with the same `id` until you answer with a 2xx status. `Webhook` does not remember
+ * ids, so store the ids that you handled.
  *
  * @example
  * ```ts
@@ -36,45 +41,54 @@ import { Result } from "./result.ts";
 import { TaggedError } from "./tagged-error.ts";
 
 /**
- * What `Webhook.verify` found first, in this order: a header is missing or malformed, the timestamp is too
- * far from now, or no signature was made with your secret for this body.
+ * The first problem that `Webhook.verify` found. It checks in this order:
+ *
+ * - `"headers"`: a header is missing or malformed.
+ * - `"timestamp"`: the timestamp is too far from the current time.
+ * - `"signature"`: no signature matches your secret and this body.
  */
 export type WebhookInvalidReason = "headers" | "timestamp" | "signature";
 
-/** The webhook is not to be trusted. Answer with a 4xx. */
+/** Do not trust the webhook. Answer with a 4xx status. */
 export class WebhookInvalid
   extends /* @__PURE__ */ TaggedError("WebhookInvalid")<{
     reason: WebhookInvalidReason;
     message: string;
   }> {}
 
-/** Base64 with or without `whsec_` in front, as the sender shows it. */
+/** The secret in Base64, with or without the `whsec_` prefix. */
 export type Secret = string | Redacted<string>;
-/** Several while a secret is being replaced. */
+/** One secret, or several while you replace a secret. */
 export type Secrets = Secret | readonly Secret[];
 
 /** A webhook that passed every check. */
 export interface Verified<Body extends string | Uint8Array> {
-  /** The same each time the sender repeats this webhook. */
+  /** The id of the webhook. It stays the same each time the sender repeats this webhook. */
   readonly id: string;
-  /** When this attempt was sent, to the second. */
+  /** When the sender sent this attempt, to the second. */
   readonly timestamp: Date;
   readonly body: Body;
 }
 
-/** How strict to be with the time. */
+/** The options of `Webhook.verify`. */
 export interface VerifyOptions {
-  /** How far the timestamp may be from now, before or after. 300 by default. */
+  /**
+   * The maximum difference in seconds between the timestamp and the current time, in the past or the future.
+   * 300 by default.
+   */
   readonly toleranceSeconds?: number;
 }
 
-/** What goes into a signature, besides the body. */
+/** The options of `Webhook.sign`. */
 export interface SignOptions {
-  /** Identifies the event: use the same one when you send it again. Without dots or spaces. */
+  /**
+   * The id of the event. Use the same id when you send the event again. Visible ASCII characters, without dots
+   * or spaces.
+   */
   readonly id: string;
-  /** With several, the webhook has one signature for each. */
+  /** With several secrets, the webhook gets one signature for each secret. */
   readonly secret: Secrets;
-  /** When this attempt is sent. Now by default. */
+  /** The time at which you send this attempt. The current time by default. */
   readonly timestamp?: Date;
 }
 
@@ -170,13 +184,36 @@ const sign = /* @__PURE__ */ Result.fn("Webhook.sign")(async function* (
   return headers;
 });
 
-/** Sign and check webhooks. */
+/** Sign the webhooks that you send with `sign`, and check the webhooks that you receive with `verify`. */
 export const Webhook = {
-  /** The headers to send with `body`, which must go out exactly as it was signed. Sign again for each attempt. */
+  /**
+   * Make the headers to send with `body`. Send `body` exactly as you signed it. Call `sign` again for each
+   * attempt.
+   *
+   * A bad `id` or `timestamp`, or an empty list of secrets, is a `CryptoError`. A secret that is empty or not
+   * Base64 is an `InvalidKey`.
+   *
+   * @example
+   * ```ts
+   * import { Webhook } from "cerojs/webhook";
+   *
+   * const headers = yield* Webhook.sign(body, { id: "evt_123", secret: env.WEBHOOK_SECRET });
+   * await fetch(url, { method: "POST", headers, body });
+   * ```
+   */
   sign,
   /**
-   * Check a webhook you received. Pass the body as it arrived: JSON that was parsed and written again has
-   * another signature.
+   * Check a webhook that you received. Pass the body as it arrived: JSON that you parse and write again has a
+   * different signature. Pass several secrets while you replace a secret.
+   *
+   * - `WebhookInvalid`: the webhook failed a check. The field `reason` says which check.
+   * - `InvalidKey`: a secret is empty or not Base64.
+   * - `CryptoError`: you passed no secret or a bad `toleranceSeconds`.
+   *
+   * `InvalidKey` and `CryptoError` are errors of your server, so answer them with a 5xx status.
+   *
+   * `verify` accepts the same webhook again while its timestamp is within the tolerance. Store the `id` to
+   * handle each webhook once.
    */
   verify,
 };

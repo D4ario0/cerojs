@@ -3,13 +3,14 @@ import { Result } from "./result.ts";
 /**
  * Operations that share their dependencies.
  *
- * Functions that all take the same `db` and `mailer` end up passing them around, and a global one breaks on
- * Workers, where they come with the request. Here they go in once, and in a test you pass others.
+ * Functions that use the same `db` and `mailer` must pass both from call to call. A global client breaks on
+ * Workers, where clients come with each request. A `Service` receives its dependencies once, and a test passes
+ * other ones.
  *
- * Extend it with what the service needs, create one with `make`, and read them as `this.deps`. `this.gen` runs
- * a method as `Result.fn` does, with the service as `this`.
+ * Extend `Service` with the type of the dependencies, create an instance with `make`, and read `this.deps`.
+ * `this.gen` runs a generator as `Result.gen` does, with the service as `this`.
  *
- * There is no container: the caller creates the clients and closes them, and the service only uses them.
+ * There is no container. The caller creates the clients and closes them, and the service only uses the clients.
  *
  * @example
  * ```ts
@@ -34,14 +35,14 @@ import { Result } from "./result.ts";
  * ```
  */
 export abstract class Service<Dependencies extends object> {
-  /** What the service was made with: its clients, and anything else it needs. */
+  /** The object that you passed to `make`: the clients and other dependencies of the service. */
   protected readonly deps: Readonly<Dependencies>;
 
   constructor(deps: Dependencies) {
     this.deps = deps;
   }
 
-  /** Create one, without `new`. */
+  /** Create a service, without `new`. */
   static make<S, Args extends unknown[]>(
     this: new (...args: Args) => S,
     ...args: NoInfer<Args>
@@ -49,7 +50,16 @@ export abstract class Service<Dependencies extends object> {
     return new this(...args);
   }
 
-  /** Run a generator with the service as its `this`. What it throws is a bug, and is not caught. */
+  /**
+   * Write a method as a list of steps that can fail: `Result.gen`, with the service as `this`, so that the
+   * generator can read `this.deps`.
+   *
+   * `yield*` takes the value out of a step, or stops the method with the failure of the step. TypeScript infers the
+   * return type with the errors of all steps. With `async function*` the method returns an `AsyncResult`.
+   *
+   * `gen` does not catch exceptions from the generator, because an exception is a bug. Use `Result.try` around code
+   * that throws.
+   */
   protected gen<T extends Generator | AsyncGenerator>(body: (this: this) => T) {
     return Result.gen(this, body);
   }

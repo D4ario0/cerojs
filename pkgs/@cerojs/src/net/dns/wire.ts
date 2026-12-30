@@ -15,7 +15,7 @@ const TYPES: Record<RecordType, number> = {
   CAA: 257,
 };
 
-/** A question. Its id is 0, so that the same question is the same URL and can be cached. */
+/** Encode a query. The message id is 0, so equal queries give equal URLs, which caches can reuse. */
 export function encodeQuery(name: DomainName, type: RecordType): Uint8Array<ArrayBuffer> {
   const labels = name.replace(/\.$/, "").split(".");
   const code = TYPES[type];
@@ -44,7 +44,7 @@ export function encodeQuery(name: DomainName, type: RecordType): Uint8Array<Arra
   ]);
 }
 
-/** Read an answer, with its records of one type. Throws if the message is broken. */
+/** Decode an answer and return its records of `type`. Throws if the message is invalid. */
 export function decodeAnswer(
   bytes: Uint8Array,
   type: RecordType,
@@ -117,7 +117,7 @@ export function decodeAnswer(
     at += 6; // class and TTL
     const length = u16();
     const end = at + length;
-    // A name behind a CNAME brings that record along with those asked for.
+    // The answer for an alias also has `CNAME` records, so keep only the requested type.
     if (code === TYPES[type]) {
       records.push(read(end));
       if (at !== end) throw new Error("a record has the wrong length");
@@ -127,7 +127,7 @@ export function decodeAnswer(
   return { code: flags & 15, records };
 }
 
-/** Read a name, and where it ends. It can point to the rest of an earlier one. */
+/** Read a name and return it with the offset after it. A name can end with a pointer to an earlier name. */
 function readName(view: DataView, start: number): [name: string, next: number] {
   let at = start;
   let next: number | undefined;
@@ -154,7 +154,7 @@ function readName(view: DataView, start: number): [name: string, next: number] {
   return [labels.join(".").toLowerCase() || ".", next ?? at];
 }
 
-/** A byte of a label as text, so that a dot inside of one is not taken for the end of it. */
+/** Convert a label byte to text. Escape a dot inside a label, so that it does not look like a label separator. */
 function escape(byte: number): string {
   if (byte < 0x21 || byte > 0x7e) return `\\${String(byte).padStart(3, "0")}`;
   return (byte === 0x2e || byte === 0x5c ? "\\" : "") + String.fromCharCode(byte);

@@ -1,25 +1,28 @@
 import { TaggedError } from "../tagged-error.ts";
 
 /**
- * An argument that makes no sense, such as a key for another algorithm or a length of 0, or a platform that
- * cannot do it: it has no Web Crypto, or refuses the call.
+ * An operation cannot run. Either an argument is wrong, such as a key for another algorithm or a length of 0.
+ * Or the platform has no Web Crypto, or Web Crypto refuses the call.
  */
 export class CryptoError
   extends /* @__PURE__ */ TaggedError("CryptoError")<{
-    /** What you called, for example `"Mac.sign"`. */
+    /** The function that you called, for example `"Mac.sign"`. */
     operation: string;
     message: string;
     cause?: unknown;
   }> {}
 
-/** The key is malformed, or it is not a key for the algorithm it was read with. */
+/** The key does not have a valid form, or it is not a key for the algorithm that you gave when you read it. */
 export class InvalidKey
   extends /* @__PURE__ */ TaggedError("InvalidKey")<{
     message: string;
     cause?: unknown;
   }> {}
 
-/** The key is not the one it was encrypted with, or the data was changed. Which of them is not known. */
+/**
+ * Decryption failed: the key is wrong, or the data is wrong or changed. The error does not say which of these
+ * happened.
+ */
 export class DecryptionFailed
   extends /* @__PURE__ */ TaggedError("DecryptionFailed")<{
     message: string;
@@ -27,18 +30,25 @@ export class DecryptionFailed
   }> {}
 
 /**
- * The wrapped key was changed, was wrapped with another key, or does not hold the key you described. It
- * has no `cause`: workerd quotes the unwrapped key in the message of one.
+ * `KeyWrap.unwrap` could not give you the key. The wrapped bytes changed, or the wrapping key is wrong, or the
+ * bytes do not hold the key that you described.
+ *
+ * This error has no `cause`, because the error of workerd can quote the unwrapped key in its message.
  */
 export class UnwrapFailed
   extends /* @__PURE__ */ TaggedError("UnwrapFailed")<{
     message: string;
   }> {}
 
-/** A certificate or a `.p12` file uses something we do not support, or that this platform refuses. */
+/**
+ * A certificate or a `.p12` file uses an algorithm that cerojs does not support, or that this platform refuses.
+ */
 export class UnsupportedAlgorithm
   extends /* @__PURE__ */ TaggedError("UnsupportedAlgorithm")<{
-    /** What it is, for example `"1.2.840.113549.1.5.14"` for PBMAC1. */
+    /**
+     * The object identifier (OID) of the unsupported algorithm, for example `"1.2.840.113549.1.5.14"` for
+     * PBMAC1.
+     */
     oid: string;
     message: string;
   }> {}

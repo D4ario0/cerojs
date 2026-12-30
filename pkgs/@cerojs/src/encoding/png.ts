@@ -1,8 +1,8 @@
 /**
  * Write pixels as a PNG image, without a canvas.
  *
- * So it also runs in Workers and Node, for a chart in an email or a label for a printer, with no native
- * library to install. It does not read images: in a browser, `createImageBitmap` does.
+ * `Png` also runs in Workers and Node, with no native library to install. Use it for a chart in an email or a
+ * label for a printer. `Png` does not read images. In a browser, use `createImageBitmap` for that.
  *
  * @example
  * ```ts
@@ -25,14 +25,14 @@ import { compress } from "./compression.ts";
 import { messageOf } from "./not-writable.ts";
 import { encode as utf8 } from "./utf8.ts";
 
-/** The pixels do not match the size or the palette, or the runtime cannot compress. */
+/** The size, the pixel data or the palette is invalid, or the runtime cannot compress. */
 export class PngError
   extends /* @__PURE__ */ TaggedError("PngError")<{
     message: string;
     cause?: unknown;
   }> {}
 
-/** The checks throw, and this is where that ends. */
+/** Catch what the checks throw, and return it as a `PngError`. */
 const writing = <T>(run: () => Promise<T>): AsyncResult<T, PngError> =>
   Result.try(run, (cause: unknown) =>
     PngError.is(cause)
@@ -40,17 +40,23 @@ const writing = <T>(run: () => Promise<T>): AsyncResult<T, PngError> =>
       : PngError.make({ message: `Could not write the PNG: ${messageOf(cause)}`, cause }),
   ) as AsyncResult<T, PngError>;
 
-/** Row by row from the top left, with 4 bytes for each pixel: red, green, blue and alpha. An `ImageData` is one. */
+/**
+ * An image with 4 bytes for each pixel: red, green, blue and alpha. `data` holds the pixels row by row from the
+ * top left. A canvas `ImageData` is a valid `Image`.
+ */
 export interface Image {
   readonly width: number;
   readonly height: number;
   readonly data: Uint8Array | Uint8ClampedArray;
 }
 
-/** From 0 to 255 each. An alpha of 255 is opaque. */
+/** A color. Each part is an integer from 0 to 255. An alpha of 255 is opaque. */
 export type Rgba = readonly [red: number, green: number, blue: number, alpha: number];
 
-/** Row by row from the top left, with one byte for each pixel: the position of its color in `palette`. */
+/**
+ * An image with one byte for each pixel: the index of the pixel color in `palette`. `pixels` holds the pixels row
+ * by row from the top left.
+ */
 export interface IndexedImage {
   readonly width: number;
   readonly height: number;
@@ -134,8 +140,8 @@ function paeth(left: number, up: number, corner: number) {
 }
 
 /**
- * Write each row as its difference with what is around it, which compresses better. Of the five ways, it
- * takes the one with the smallest total, as the PNG specification suggests.
+ * Write each row as differences from neighboring pixels, which compresses better. For each row, use the PNG
+ * filter, of five, that gives the smallest sum, as the PNG specification suggests.
  */
 function filterRows(data: Image["data"], width: number, height: number) {
   const stride = width * 4;
@@ -148,7 +154,7 @@ function filterRows(data: Image["data"], width: number, height: number) {
     for (let filter = 0; filter < 5; filter++) {
       const line = lines[filter]!;
       let total = 0;
-      // One that already lost stops early. The winner is always complete.
+      // Stop a filter as soon as its sum reaches the best sum. The best filter always runs to the end.
       for (let i = 0; i < stride && total < bestTotal; i++) {
         const left = i >= 4 ? data[row + i - 4]! : 0;
         const up = y > 0 ? data[row + i - stride]! : 0;
@@ -176,9 +182,14 @@ function filterRows(data: Image["data"], width: number, height: number) {
 }
 
 /**
- * Write an image with any number of colors, for photos and canvases.
- * `data` has to be of the size that
- * `width` and `height` say.
+ * Write an image with any number of colors, such as a photo or a canvas. `data` needs 4 bytes for each of the
+ * `width` times `height` pixels.
+ *
+ * `encode` fails with a `PngError` for one of these:
+ *
+ * - a `width` or `height` that is not an integer from 1 to 2147483647
+ * - `data` with the wrong length
+ * - a runtime that cannot compress
  */
 export const encode = ({
   width,
@@ -191,10 +202,20 @@ export const encode = ({
   });
 
 /**
- * Write an image of up to 256 colors, with as few bits for each pixel as they need: 1 for two colors, as in
- * a QR code, then 2, 4 or 8.
+ * Write an image with at most 256 colors. The palette size sets the bits for each pixel: 1, 2, 4 or 8. Two
+ * colors, as in a QR code, need 1 bit.
  *
- * `pixels` has to be of the size that `width` and `height` say, and use only colors that `palette` has.
+ * `pixels` needs one byte for each of the `width` times `height` pixels. Each byte must be an index into
+ * `palette`.
+ *
+ * `encodeIndexed` fails with a `PngError` for one of these:
+ *
+ * - a `width` or `height` that is not an integer from 1 to 2147483647
+ * - `pixels` with the wrong length
+ * - a palette that is empty or has more than 256 colors
+ * - a color that is not four integers from 0 to 255
+ * - an index outside the palette
+ * - a runtime that cannot compress
  */
 export const encodeIndexed = (
   image: IndexedImage,
@@ -238,7 +259,7 @@ async function indexed({
   }
 
   const colors = [chunk("PLTE", new Uint8Array(palette.flatMap((color) => color.slice(0, 3))))];
-  // Colors after the last transparent one are opaque without saying so.
+  // PNG treats colors after the end of tRNS as opaque, so stop at the last non-opaque color.
   const alphas = palette
     .slice(0, palette.findLastIndex((color) => color[3] < 255) + 1)
     .map((color) => color[3]);

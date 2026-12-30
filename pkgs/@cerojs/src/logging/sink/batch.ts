@@ -1,6 +1,6 @@
 /**
- * Collect what is added without an `await` in between, and send it in one go. The promise settles once
- * the item was sent. There is no timer, and one request never waits for the items of another.
+ * Collect the items that callers add before the next microtask, and pass them to one `send` call. The returned
+ * promise settles with that `send` call. There is no timer, and no request waits for the items of a later batch.
  */
 export function batchPerTick<T>(send: (items: T[]) => Promise<void>): (item: T) => Promise<void> {
   let batch: { readonly items: T[]; readonly sent: Promise<void> } | undefined;

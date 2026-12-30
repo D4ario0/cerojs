@@ -1,37 +1,37 @@
 /**
- * Save something the page made as a file of the user.
+ * Save data that the page made as a file on the device of the user.
  *
- * By hand it takes a hidden link, an address for the data, and remembering to release it. Here it is one call,
- * for text, bytes, a `Blob` or a stream.
+ * Hand-written code needs a hidden link, an object URL for the data, and a later release of the URL. `download`
+ * does this in one call, for text, bytes, a `Blob` or a `Stream` of bytes.
  * @module
  */
 
 import { Result, type AsyncResult } from "../../result.ts";
 import { TaggedError } from "../../tagged-error.ts";
 
-/** There is no page to download from, as on a server, or the browser refused. */
+/** There is no page to download from, such as on a server, or the browser refused. */
 export class DownloadUnavailable
   extends /* @__PURE__ */ TaggedError("DownloadUnavailable")<{
     message: string;
     cause: unknown;
   }> {}
 
-/** The part of a `Stream` that is used, so that a page without one does not load it. */
+/** The part of `Stream` that `download` uses, so a page without streams does not load `Stream`. */
 interface Bytes<Err> {
   toArray(): AsyncResult<Uint8Array<ArrayBuffer>[], Err>;
 }
 
-/** Some browsers read the file a while after the click, so its address has to last. */
+/** Some browsers read the file some time after the click, so the object URL must stay valid. */
 const LIFETIME = 60_000;
 
 /**
- * Save a file, as if the user had followed a link to it. The browser decides where, and can change the name
- * if there is one already.
+ * Save a file, as if the user followed a download link. The browser decides the folder, and can change the name if a
+ * file with that name exists.
  *
- * It cannot tell whether the user kept the file, only that the browser took it.
+ * `Ok` means that `download` clicked the link. It does not mean that the user kept the file.
  *
- * A `Stream` of bytes, such as `Zip.write(files)`, is read first, and its failure is what you get back. The
- * whole file has to fit in memory: for a large one, link to the server.
+ * For a `Stream` of bytes, such as `Zip.write(files)`, `download` first reads the whole stream. `download` returns a
+ * stream failure to you. The whole file must fit in memory: for a large file, link to the server instead.
  *
  * @param name - The name with its extension.
  * @param content - Text, bytes, a `Blob`, or a `Stream` of bytes.
@@ -74,7 +74,7 @@ const save = (name: string, parts: BlobPart[]): Result<void, DownloadUnavailable
   );
 
 function click(name: string, parts: BlobPart[]): void {
-  // With a type it knows, such as an image, a phone may open the file instead of saving it.
+  // With a known type, such as an image type, a phone may open the file instead of saving it.
   const url = URL.createObjectURL(new Blob(parts, { type: "application/octet-stream" }));
   const link = document.createElement("a");
   link.href = url;

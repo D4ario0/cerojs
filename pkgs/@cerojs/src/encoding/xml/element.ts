@@ -7,12 +7,12 @@ import { XmlError } from "./error.ts";
 export type Scope = ReadonlyMap<string, string>;
 
 /**
- * An XML element: a name, attributes and children. {@link parse} returns one, and you can build your
- * own with the chainable methods, which change the element. For a document whose structure you know,
- * use {@link document} instead.
+ * An XML element: a name, attributes and children. {@link parse} returns the root element. You can also build
+ * elements with chainable methods, such as `attr` and `add`, which change the element. When you know the
+ * structure of a document, use {@link document} instead.
  *
- * `get`, `getAll` and `find` take a name without its prefix, since the same document can come with
- * other prefixes. Check `uri` when the namespace matters.
+ * `get`, `getAll` and `find` take an element name without its prefix, because senders can choose other
+ * prefixes. When the namespace matters, check `uri`.
  *
  * @example
  * ```ts
@@ -32,7 +32,7 @@ export class Element {
   readonly attrs: [string, string][] = [];
   /** Elements and text, in document order. */
   readonly children: (Element | string)[] = [];
-  /** The namespace URI. Set by {@link parse}, and `undefined` on elements you build. */
+  /** The namespace URI, which {@link parse} sets. `undefined` on elements that you build. */
   readonly uri: string | undefined;
 
   constructor(name: string, uri?: string) {
@@ -73,37 +73,37 @@ export class Element {
     return this;
   }
 
-  /** Append elements. `undefined` is skipped, for optional ones. */
+  /** Append child elements. `add` skips `undefined` arguments, which helps with optional elements. */
   add(...children: readonly (Element | undefined)[]): this {
     for (const child of children) if (child) this.children.push(child);
     return this;
   }
 
-  /** Append text. It is escaped when written. */
+  /** Append text. {@link canonical} escapes the text when it writes the element. */
   addText(text: string): this {
     this.children.push(text);
     return this;
   }
 
-  /** Insert an element at a position among all children, text included. */
+  /** Insert an element at an index of `children`, which also counts text entries. */
   insert(index: number, child: Element): this {
     this.children.splice(index, 0, child);
     return this;
   }
 
-  /** The value of an attribute, by its name as written. */
+  /** The value of an attribute. `name` includes the prefix, if the attribute has one. */
   getAttr(name: string): string | undefined {
     return this.attrs.find(([other]) => other === name)?.[1];
   }
 
-  /** The `[prefix, uri]` pairs this element declares itself. */
+  /** The `[prefix, uri]` pairs of the `xmlns:prefix` attributes of this element, without ancestor declarations. */
   namespaceDecls(): [string, string][] {
     return this.attrs
       .filter(([name]) => name.startsWith("xmlns:"))
       .map(([name, uri]) => [name.slice(6), uri]);
   }
 
-  /** The child elements, without text. */
+  /** The child elements, without the text children. */
   elements(): Element[] {
     return this.children.filter((child) => typeof child !== "string");
   }
@@ -127,7 +127,7 @@ export class Element {
     return undefined;
   }
 
-  /** The text directly inside, not that of child elements. */
+  /** The text directly inside this element, without the text inside child elements. */
   text(): string {
     return this.children.filter((child) => typeof child === "string").join("");
   }
@@ -138,12 +138,13 @@ export class Element {
   }
 
   /**
-   * Write the element as Canonical XML 1.0, the form signatures are computed over: attributes sorted,
-   * no declaration, and empty elements as `<a></a>`.
+   * Write the element as Canonical XML 1.0, the input format for XML signatures. The output has sorted
+   * attributes, no XML declaration, and writes an empty element as `<a></a>`.
    *
-   * @param inScope - `[prefix, uri]` pairs declared by ancestors, to write an element as it appears
-   *   inside a document.
-   * @returns `XmlError` for an invalid name or character, a default namespace or a prefixed attribute.
+   * @param inScope - The `[prefix, uri]` pairs that ancestors declare. Pass them to write the element as it
+   *   appears inside a document.
+   * @returns An `XmlError` for an invalid name or character. Also for a default namespace declaration (`xmlns`),
+   *   or a prefixed attribute other than `xmlns:prefix`.
    */
   canonical(inScope: readonly (readonly [string, string])[] = []): Result<string, XmlError> {
     return Result.try(() => {
@@ -154,11 +155,14 @@ export class Element {
   }
 }
 
-/** An `XmlError` as it is, and anything else as the cause of one, such as nesting deeper than the stack. */
+/**
+ * Return an `XmlError` unchanged. Wrap any other value as the `cause` of a new `XmlError`, such as a stack
+ * overflow from deep nesting.
+ */
 export const asXmlError = (cause: unknown): XmlError =>
   XmlError.is(cause) ? cause : XmlError.make({ message: messageOf(cause), cause });
 
-/** `inherited` is every namespace in scope, `rendered` those an ancestor already wrote. */
+/** `inherited` holds every namespace in scope. `rendered` holds the namespaces that an ancestor already wrote. */
 function write(element: Element, out: string[], inherited: Scope, rendered: Scope): void {
   checkName(QNAME, "element name", element.name);
   const declared = new Map(inherited);

@@ -1,9 +1,9 @@
 /**
- * What JavaScript strings lack: identifier cases, slugs, and working with lines and lengths.
+ * String functions that JavaScript lacks: identifier cases, slugs, lines and length limits.
  *
- * A title has to become a URL, `user_id` has to become `userId`, and a long message has to go in pieces
- * without cutting an emoji in half. For the rest use the native methods. Only `truncate` and `chunks`
- * can fail, for a length that makes no sense.
+ * Examples: turn a title into a URL slug, turn `user_id` into `userId`, or split a long message without cutting
+ * an emoji in half. For other string work, use the native methods. Only `truncate` and `chunks` can fail, with
+ * `InvalidLength`.
  *
  * @example
  * ```ts
@@ -19,7 +19,7 @@
 import { Result } from "../result.ts";
 import { TaggedError } from "../tagged-error.ts";
 
-/** The length is not a whole number, or is too small. */
+/** The `max` of `truncate` or the `size` of `chunks` is not a safe integer, or is too small. */
 export class InvalidLength
   extends /* @__PURE__ */ TaggedError("InvalidLength")<{
     length: number;
@@ -29,8 +29,8 @@ export class InvalidLength
 // -- cases --------------------------------------------------------------------------------------------
 
 /**
- * Split an identifier or text into words, at anything that is not a letter or digit, and before the
- * capitals that start a word: `"parseHTTPServer_v2"` is `["parse", "HTTP", "Server", "v2"]`.
+ * Split an identifier or text into words. `words` splits at each character that is not a letter or digit, and before
+ * each capital that starts a word: `"parseHTTPServer_v2"` is `["parse", "HTTP", "Server", "v2"]`.
  */
 export const words = (text: string): string[] =>
   text
@@ -80,8 +80,8 @@ const LETTERS: Record<string, string> = {
 };
 
 /**
- * Turn text into the part of a URL that names it: lowercase ASCII letters and digits, with single
- * hyphens. Accents are dropped. The result is `""` when nothing is left, as for `"日本語"`.
+ * Turn text into a URL slug: lowercase ASCII letters and digits, with single hyphens. `slugify` removes accents.
+ * The result is `""` when no letter or digit remains, as for `"日本語"`.
  */
 export const slugify = (text: string): string =>
   text
@@ -108,8 +108,8 @@ export function lines(text: string): string[] {
 }
 
 /**
- * Remove the indentation all lines share, and a blank first and last line, so that text can be indented
- * with the code around it.
+ * Remove the indentation that all non-blank lines share, and a blank first and last line. So you can indent a
+ * template string with the surrounding code.
  *
  * @example
  * ```ts
@@ -139,15 +139,18 @@ const refuse = (name: string, length: number, least: number) =>
     message: `${name} must be a safe integer of at least ${least}, got ${length}`,
   });
 
-/** Where to cut at or before `end` without splitting a character that takes two units, such as an emoji. */
+/** The cut position at or before `end` that does not split a two-unit character, such as an emoji. */
 const cut = (text: string, end: number): number => {
   const code = text.codePointAt(end - 1);
   return end < text.length && code !== undefined && code > 0xffff ? end - 1 : end;
 };
 
 /**
- * Shorten text to at most `max` units, as `length` counts them, with `suffix` included. Text that fits
- * is returned as it is.
+ * Shorten text to at most `max` UTF-16 units, as `length` counts them, including `suffix`. Text of `max` units or
+ * fewer returns unchanged. When the text is too long and `suffix` has `max` units or more, the result is the start of
+ * `suffix`.
+ *
+ * A `max` that is not a safe integer of at least 0 is an `InvalidLength`.
  */
 export function truncate(text: string, max: number, suffix = "…"): Result<string, InvalidLength> {
   if (!Number.isSafeInteger(max) || max < 0) return refuse("max", max, 0);
@@ -156,7 +159,11 @@ export function truncate(text: string, max: number, suffix = "…"): Result<stri
   return Result.ok(text.slice(0, cut(text, max - suffix.length)) + suffix);
 }
 
-/** Split into pieces of at most `size` units, as `length` counts them. Characters are not split, so `size` is at least 2. */
+/**
+ * Split into pieces of at most `size` UTF-16 units, as `length` counts them, such as for a message length limit.
+ * `chunks` never splits a two-unit character such as an emoji, so `size` must be a safe integer of at least 2.
+ * Otherwise it fails with `InvalidLength`. `chunks` can split an emoji that consists of several characters.
+ */
 export function chunks(text: string, size: number): Result<string[], InvalidLength> {
   if (!Number.isSafeInteger(size) || size < 2) return refuse("size", size, 2);
   const out: string[] = [];

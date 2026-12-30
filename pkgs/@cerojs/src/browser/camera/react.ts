@@ -14,7 +14,8 @@ import {
 } from "./index.ts";
 
 /**
- * A camera for a `<video>`, which stops with the component. Give `video` to its `ref`, and call `start`.
+ * A camera for a `<video>`. The camera stops when the component unmounts. Pass `video` as the `ref` of the
+ * `<video>`, and call `start`. Without a rendered `<video>`, `start` gives a `CameraUnavailable`.
  *
  * @example
  * ```tsx

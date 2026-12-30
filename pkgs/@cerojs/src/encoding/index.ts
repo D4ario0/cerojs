@@ -1,13 +1,13 @@
 /**
- * Bytes, and the text and binary formats they are written in, one module each.
+ * Functions for bytes, and for text and binary formats, with one namespace for each.
  *
- * What comes from outside is wrong sooner or later: a body cut in half, a file saved by another program, a
- * field that is not there. So reading returns a `Result` with the module's own error, such as `JsonError` or
- * `HexError`. And a name means the same everywhere: `Json`, `Yaml` and `Toml` have the same `parse`, `decode`
- * and `stringify`.
+ * Input from outside your program can be wrong. Examples are a truncated body, a file from another program or a
+ * missing field. Functions that read such input report a failure as an error value, such as `JsonError` or
+ * `HexError`. They do not throw it. `Json`, `Yaml` and `Toml` each have `parse`, `decode` and `stringify`.
  *
- * Writing text fails with a `NotWritable`, the same for `Json`, `Yaml`, `Toml`, `Csv` and `Xml.document`: a value
- * with no form in the format, such as a cycle. `Compression`, `Png` and `Zip` have an error of their own.
+ * `Json`, `Yaml`, `Toml`, `Csv` and `Xml.document` fail with `NotWritable` when they cannot write a value. An
+ * example is a value that contains itself. `Compression`, `Png` and `Zip` report their own errors:
+ * `CompressionError`, `PngError` and `ZipError`.
  * @module
  */
 

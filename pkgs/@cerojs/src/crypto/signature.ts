@@ -1,15 +1,19 @@
 /**
- * Sign with a private key, so anyone with the public one can check who made a message and that it was not
- * changed.
+ * Sign with a private key, so that anyone with the public key can check who signed a message and that it is
+ * unchanged.
  *
- * With a shared key, whoever can check a message can also forge one. Here they cannot, so the public key can
- * go in a web page. When both sides trust each other, `Mac` is simpler and faster.
+ * With a shared key, a person who can check a message can also forge one. With `Signature`, a person with the
+ * public key cannot forge a message, so you can put the public key in a web page. When both sides trust each
+ * other, `Mac` is simpler and faster.
  *
- * Ed25519 is the default. The others are for systems that ask for them: ECDSA on P-256 with SHA-256, P-384
- * with SHA-384 or P-521 with SHA-512, RSA-PSS with SHA-256, and RSASSA-PKCS1-v1_5 with the hash of the key.
+ * Ed25519 is the default. Use another algorithm only when a system requires it:
  *
- * `verify` is a boolean, and also `false` for a key it cannot use, so that an `if` never lets a message in by
- * mistake.
+ * - ECDSA: P-256 with SHA-256, P-384 with SHA-384, or P-521 with SHA-512.
+ * - RSA-PSS with SHA-256.
+ * - RSASSA-PKCS1-v1_5 with the hash of the key.
+ *
+ * `verify` returns a boolean. It returns `false` for a wrong signature, and also for a key that it cannot use.
+ * So an `if` never accepts a message by mistake.
  *
  * @example
  * ```ts
@@ -44,16 +48,19 @@ import type { CryptoError } from "./errors.ts";
 import * as WebCrypto from "./web-crypto.ts";
 import type { KeyOptions } from "./web-crypto.ts";
 
-/** `"Ed25519"` for anything new. The rest are for systems that ask for them. */
+/** Use `"Ed25519"` for anything new. Use the other algorithms when a system requires them. */
 export type Algorithm = "Ed25519" | "ECDSA" | "RSA-PSS" | "RSASSA-PKCS1-v1_5";
 
-/** Which curve, and whether the key can be exported. */
+/** The options of `generateKey`: the curve, and whether you can export the private key. */
 export interface Options extends KeyOptions {
   /** For ECDSA. P-256 by default. */
   readonly curve?: Curve;
 }
 
-/** Make a key pair. RSA keys have 3072 bits and use SHA-256. */
+/**
+ * Make a key pair. RSA keys have 3072 bits and use SHA-256. A `curve` with an algorithm other than ECDSA is a
+ * `CryptoError`.
+ */
 export const generateKey = (
   algorithm: Algorithm = "Ed25519",
   options: Options = {},
@@ -96,7 +103,10 @@ const scheme = (operation: string, key: CryptoKey): Result<Scheme, CryptoError> 
     return { name, saltLength: 32 };
   });
 
-/** Sign bytes, or the UTF-8 bytes of a string. An ECDSA signature is `r` and `s` joined, not DER. */
+/**
+ * Sign bytes, or the UTF-8 bytes of a string. An ECDSA signature is `r` followed by `s`, not DER. A public key,
+ * or a key that cannot sign, is a `CryptoError`.
+ */
 export const sign = (
   data: string | Uint8Array,
   privateKey: CryptoKey,
@@ -109,8 +119,8 @@ export const sign = (
   });
 
 /**
- * Whether the owner of the key signed this message. `false` too for a malformed signature, and for a key that
- * cannot verify.
+ * Whether the private key that matches `publicKey` signed this message. `false` also for a malformed signature,
+ * and for a key that cannot verify.
  */
 export async function verify(
   data: string | Uint8Array,

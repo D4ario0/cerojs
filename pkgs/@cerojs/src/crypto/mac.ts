@@ -1,14 +1,14 @@
 /**
- * HMAC over SHA-2: proves that a message comes from someone with the same key and was not changed, as in a
- * webhook or a signed cookie.
+ * HMAC with SHA-2, which proves that a message comes from a holder of the shared key and is unchanged. Use it
+ * for a webhook or a signed cookie, for example.
  *
- * Check a tag with `verify` and never with `===`, whose timing helps to guess it. And verify the exact bytes
- * you received: JSON that was parsed and written again is another message.
+ * Check a tag with `verify` and never with `===`: the time that `===` takes helps an attacker to guess the tag.
+ * Check the exact bytes that you received. JSON that you parse and write again is a different message.
  *
- * `verify` is a boolean, and also `false` for a key it cannot use, so that an `if` never lets a message in by
- * mistake.
+ * `verify` returns a boolean. It returns `false` for a wrong tag, and also for a key that it cannot use. So an
+ * `if` never accepts a message by mistake.
  *
- * When the two sides do not share a key, use `Signature`. For webhooks in the standard format there is
+ * When the two sides do not share a key, use `Signature`. For webhooks in the Standard Webhooks format, use
  * `cerojs/webhook`.
  *
  * @example
@@ -38,7 +38,7 @@ import { Result, type AsyncResult } from "../result.ts";
 import { InvalidKey, type CryptoError } from "./errors.ts";
 import * as WebCrypto from "./web-crypto.ts";
 
-/** The hash inside the HMAC. */
+/** The hash that the HMAC uses. */
 export type Algorithm = HashAlgorithm;
 
 const checkMacKey = (operation: string, key: CryptoKey): Result<void, CryptoError> =>
@@ -46,7 +46,10 @@ const checkMacKey = (operation: string, key: CryptoKey): Result<void, CryptoErro
     checkHash(operation, (key.algorithm as HmacKeyAlgorithm).hash.name),
   );
 
-/** Make a key that cannot be exported. */
+/**
+ * Make a new random key that cannot be exported, so only this code can use it to verify tags. To use a secret
+ * that two sides share, use `key`.
+ */
 export const generateKey = (
   algorithm: Algorithm = "SHA-256",
   provider?: Crypto,
@@ -65,7 +68,10 @@ export const generateKey = (
     );
   });
 
-/** Use the bytes of a secret as a key. No bytes is an `InvalidKey`. */
+/**
+ * Use the bytes of a secret as a key. An empty secret is an `InvalidKey`. `key` accepts a short secret, but an
+ * attacker can guess it, so use 32 random bytes or more.
+ */
 export const key = /* @__PURE__ */ Result.fn("Mac.key")(async function* (
   secret: Uint8Array,
   algorithm: Algorithm = "SHA-256",
@@ -88,7 +94,7 @@ export const key = /* @__PURE__ */ Result.fn("Mac.key")(async function* (
   );
 });
 
-/** The tag of a message, with the hash of the key. */
+/** Make the tag of a message, with the hash of the key. A key that is not an HMAC key is a `CryptoError`. */
 export const sign = (
   data: string | Uint8Array,
   key: CryptoKey,
@@ -100,7 +106,9 @@ export const sign = (
     return bytes(yield* run("Mac.sign", () => subtle.sign("HMAC", key, input(data))));
   });
 
-/** Whether `tag` is the tag of this message, compared in constant time. `false` if the key cannot verify. */
+/**
+ * Whether `tag` is the tag of this message, compared in constant time. `false` also if the key cannot verify.
+ */
 export async function verify(
   data: string | Uint8Array,
   tag: Uint8Array,

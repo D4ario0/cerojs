@@ -4,7 +4,7 @@ import { algorithm } from "./algorithm.ts";
 
 export type Jwk = Readonly<Record<string, unknown>>;
 
-/** The members of a public key that `alg` uses, or `undefined` if the key is not for that. */
+/** The public members of `jwk` that `alg` uses, or `undefined` if the key is not for `alg`. */
 export function publicPart(jwk: Jwk, alg: string): JsonWebKey | undefined {
   const params = algorithm(alg)?.import;
   if (!params) return undefined;

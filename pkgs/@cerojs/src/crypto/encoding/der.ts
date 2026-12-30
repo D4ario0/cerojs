@@ -1,8 +1,8 @@
 import { concat, toBigInt } from "../../encoding/bytes.ts";
 
 /**
- * A strict reader of DER, the binary form of certificates and keys. It throws `Malformed`, which the
- * module that uses it turns into its own error.
+ * A strict reader of DER, the binary form of certificates and keys. It throws `Malformed`, and each module that
+ * uses the reader turns that into its own error.
  */
 export class Malformed extends Error {}
 

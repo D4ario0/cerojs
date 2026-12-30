@@ -1,8 +1,12 @@
 /**
- * The public keys that tokens are checked with: those you already have, or those a service publishes.
+ * The public keys that verify tokens: keys that you already have, or keys that a service publishes.
  *
- * A service changes its keys from time to time. `remote` loads them with the first token, keeps them, and asks
- * again when a token names one that it does not know, so nobody has to deploy.
+ * A service changes its keys from time to time, so you do not have to deploy when it does. `remote` loads the
+ * keys for the first token and keeps them. It loads them again when they are older than `maxAgeMs`. It also
+ * loads them again when it finds no key for a token, at most once per `cooldownMs`.
+ *
+ * A token without a `kid` gets a key only when exactly one key in the set fits its algorithm. A shared secret
+ * (`oct`) in a set is never used.
  * @module
  */
 
@@ -13,15 +17,15 @@ import { algorithm, isStrong } from "./algorithm.ts";
 import { JwksError } from "./errors.ts";
 import { publicPart, type Jwk } from "./jwk-members.ts";
 
-/** Which key a token asks for. */
+/** The `alg` and `kid` of a token, which select a key. */
 export interface KeyRequest {
   readonly alg: string;
   readonly kid?: string;
 }
 
-/** Public keys to choose from, by the `kid` of a token. `E` is how looking for one can fail. */
+/** Public keys, from which the `alg` and `kid` of a token select one. `E` is the error that `find` can give. */
 export interface KeySet<out E = never> {
-  /** `undefined` if it has no key for that. */
+  /** `undefined` if the set has no single key for the request. */
   find(request: KeyRequest): AsyncResult<CryptoKey | undefined, E>;
 }
 
@@ -68,9 +72,9 @@ const refused = (message: string): KeySet<JwksError> => ({
 });
 
 /**
- * Keys that you already have, such as those of `await auth.api.getJwks()` in the service that runs Better
- * Auth. Those that JWT cannot use are skipped. Without a list of keys, verifying with it gives a
- * `JwksError`.
+ * Make a key set from keys that you already have, such as the result of `await auth.api.getJwks()` in the
+ * service that runs Better Auth. The set ignores keys that cannot verify a JWT. If `jwks` has no list of keys,
+ * `find` gives a `JwksError`.
  */
 export function local(
   jwks: JsonWebKeySet,
@@ -80,25 +84,33 @@ export function local(
   return fromKeys(jwks, options.provider);
 }
 
-/** When to load the keys again, and how to ask for them. */
+/** The options of `remote`: when to load the keys again, and how to request them. */
 export interface RemoteOptions extends Pick<HttpOptions, "fetch" | "headers" | "retry"> {
-  /** Load the keys again after this long, so that a key they remove stops working. 10 minutes by default. */
+  /**
+   * The age in milliseconds after which `remote` loads the keys again, so that a removed key stops working. 10
+   * minutes by default.
+   */
   readonly maxAgeMs?: number;
   /**
-   * An unknown `kid` can be a new key, so it loads them again, but not more often than this. It keeps
-   * made-up tokens from sending a request each. 30 seconds by default.
+   * The minimum time in milliseconds between loads that a missing key causes. An unknown `kid` can be a new
+   * key, so `remote` loads the keys again. This limit stops made-up tokens from causing one request each. 30
+   * seconds by default.
    */
   readonly cooldownMs?: number;
-  /** 5 seconds by default. */
+  /** The time limit of one load, in milliseconds. 5 seconds by default. */
   readonly timeoutMs?: number;
   readonly provider?: Crypto;
 }
 
 /**
- * The keys that a service publishes. Make it once, outside of the request: it loads them with the first
- * token, and remembers them while the isolate lives.
+ * The keys that a service publishes at `url`. Call `remote` once, outside of the request handler. The key set
+ * loads the keys for the first token, and keeps them while the isolate lives.
  *
- * Whoever controls the URL can sign tokens, so it should be `https`, and never come from a token.
+ * A person who controls the URL can sign tokens that you accept. So use an `https` URL, and never take the URL
+ * from a token. `remote` does not check either.
+ *
+ * A failed load is a `JwksError`, and the next token tries again. `remote` does not use keys older than
+ * `maxAgeMs`. So a long outage of the service makes every token fail.
  */
 export function remote(url: string | URL, options: RemoteOptions = {}): KeySet<JwksError> {
   const { maxAgeMs = 600_000, cooldownMs = 30_000, timeoutMs = 5_000, provider, ...http } = options;

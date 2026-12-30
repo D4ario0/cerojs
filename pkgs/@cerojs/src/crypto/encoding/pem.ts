@@ -11,8 +11,8 @@ const BEGIN = "-----BEGIN ";
 const DASHES = "-----";
 
 /**
- * Read the only block with one of these labels. Text around it and other blocks are skipped, since a file
- * can hold a key and its certificate. The error is a message, for the module that uses it to wrap.
+ * Read the only block with one of these labels. `decode` skips text and blocks with other labels, because a
+ * file can hold a key and its certificate. The error is a message, which the caller wraps in its own error.
  */
 export function decode<const Label extends string>(
   text: string,

@@ -1,6 +1,6 @@
 import { check, checkMargin, printable, runs, type Rect } from "../_internal/draw/common.ts";
 
-/** From one module up to another, which is not included. */
+/** A range of modules from `start` to `end`, without `end`. */
 export type Range = readonly [start: number, end: number];
 
 /** Text centered at `center`, in modules from the left of the code. */
@@ -9,30 +9,30 @@ export interface TextSpan {
   readonly center: number;
 }
 
-/** A barcode as plain data. It has no margin: the renderer adds it. */
+/** A barcode as plain data, without a margin. The renderer adds the margin. */
 export interface Drawing {
   /** From left to right: `true` is dark. */
   readonly modules: readonly boolean[];
-  /** The bars of EAN and UPC that are longer than the others. */
+  /** The ranges with the longer guard bars of EAN and UPC codes. */
   readonly guards: readonly Range[];
-  /** What to print under the bars. */
+  /** The text to print under the bars. */
   readonly text: readonly TextSpan[];
 }
 
-/** Draws a barcode. Write your own for another output: `Out` can be anything. */
+/** Draws a barcode. Write your own renderer for another output format. `Out` can be any type. */
 export interface Renderer<Out> {
   render(drawing: Drawing): Out;
 }
 
-/** What {@link svg} and {@link png} share. */
+/** The options that {@link svg} and {@link png} share. */
 export interface ImageOptions {
-  /** In modules. 50 by default. */
+  /** The bar height in modules, 50 by default. */
   readonly barHeight?: number;
-  /** Whether to print the text under the bars. `true` by default. */
+  /** Whether to print the text under the bars, `true` by default. */
   readonly showText?: boolean;
 }
 
-export const MARGIN = 11; // What an EAN-13 needs on its left.
+export const MARGIN = 11; // The quiet zone that an EAN-13 needs on the left.
 export const SCALE = 2;
 
 // In modules. The font of the PNG has 5x7 pixels, one for each module, and 6 from one letter to the next. An

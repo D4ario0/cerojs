@@ -5,11 +5,11 @@ import { useCallback, useState, useSyncExternalStore } from "react";
 import { stored, type Options } from "./index.ts";
 
 /**
- * Like `useState`, saved in the browser as {@link stored} does: it is there on the next visit, and in
- * every component and tab that uses the key.
+ * Like `useState`, but saved in the browser with {@link stored}. All components that use the key share the value.
+ * With `localStorage`, the value also reaches other tabs and the next visit.
  *
- * A server renders `initial`, and so does the first render in the page, so that they match. The saved value
- * comes right after.
+ * The server and the first render in the page use `initial`, so both renders match. The saved value appears right
+ * after.
  *
  * @example
  * ```tsx
@@ -23,7 +23,7 @@ export function useStored<A>(
   initial: A,
   options?: Options,
 ): [value: A, set: (next: A | ((current: A) => A)) => void] {
-  // An object written in the call is a new one on every render, and React needs the same.
+  // An object literal argument is new on every render, and React needs a stable value.
   const [first] = useState(() => initial);
   const ref = stored(key, first, options);
   const value = useSyncExternalStore(ref.subscribe, ref.get, () => first);

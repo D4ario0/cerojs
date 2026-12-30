@@ -1,9 +1,9 @@
-/** From the least to the most serious. */
+/** Log levels, from the least to the most severe. */
 export type Level = "trace" | "debug" | "info" | "warn" | "error" | "fatal";
 
 /**
- * What a sink receives: plain JSON data, already masked. Fields sit next to `timestamp`, `level`,
- * `category` and `message`. One with such a name becomes `fields.<name>`.
+ * What a sink receives: plain JSON data, already masked. Your fields sit next to `timestamp`, `level`,
+ * `category` and `message`. The logger renames a field with one of those four names to `fields.<name>`.
  */
 export interface LogRecord {
   readonly timestamp: string;
@@ -14,7 +14,7 @@ export interface LogRecord {
   readonly [field: string]: unknown;
 }
 
-/** An error once it is in a record. Its own fields, such as `_tag`, sit next to these. */
+/** An error after the logger converts it for a record. The fields of the error, such as `_tag`, sit next to these. */
 export interface PlainError {
   readonly name: string;
   readonly message: string;
@@ -30,8 +30,8 @@ export const isPlainError = (value: unknown): value is PlainError =>
   );
 
 /**
- * The first error among the fields, for services that take it apart from the rest. In `rest` its field
- * keeps only what is its own, such as the payload of a tagged error.
+ * The first error among the fields, for sinks that handle the error separately. In `rest`, the key of the error
+ * keeps only the extra fields of the error, such as the payload of a tagged error.
  */
 export function takeError(
   fields: Readonly<Record<string, unknown>>,

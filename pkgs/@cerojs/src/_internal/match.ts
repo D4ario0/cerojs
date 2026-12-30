@@ -36,20 +36,21 @@ export function dispatch(key: string, payload: unknown, cases: object): unknown 
 }
 
 /**
- * Dispatch a tagged value to the handler named by its `_tag`.
- * Plain objects work as well as tagged classes and errors.
+ * Call the handler whose key is the `_tag` of the value, and return what the handler returns. The value can be a
+ * plain object, or an instance of a tagged class or tagged error.
  *
  * @param error - The value to match.
  * @param handlers - One handler for every possible tag in the union.
  * @returns The selected handler's return value.
- * @throws `TypeError` if the tag has no handler, which only happens in code without types. Exceptions thrown by a handler are not caught.
+ * @throws `TypeError` if the tag has no handler, which only happens in code without types. `matchError` does not
+ * catch what a handler throws.
  *
  * @category matching
  */
 export function match<E extends Tagged, H extends Handlers<E>>(error: E, handlers: H): Output<H>;
 /**
- * Build a reusable matcher from typed handlers. Each handler's parameter
- * determines which payload fields callers must provide.
+ * Make a function that calls the handler for the `_tag` of its argument. The parameter type of each handler
+ * decides which fields the argument must have.
  * @throws The returned matcher throws `TypeError` if a tag has no handler, in code without types.
  */
 export function match<H extends HandlerMap>(handlers: H): (error: Input<H>) => Output<H>;
@@ -77,7 +78,7 @@ type AllCases<Value, Err> = OkCase<Value> &
   Handlers<Named<Err>> & { Unknown: (error: Unknown<UnknownCause<Err>>) => unknown };
 
 /**
- * Every case `match` accepts. {@link CheckCases} decides which ones are required.
+ * Every case `match` accepts. {@link CheckCases} decides which ones `match` requires.
  *
  * @category types
  */
@@ -85,7 +86,7 @@ export type Cases<Value, Err> = Partial<AllCases<Value, Err>>;
 
 /**
  * Requires `Ok`, plus either `Unknown` or a case for every tag. Errors without a tag need `Unknown`.
- * Rejects cases that cannot occur, such as one left behind after its error was removed.
+ * Rejects cases that cannot occur, such as one left behind after someone removed its error.
  */
 export type CheckCases<C, Value, Err> = {
   [K in Exclude<keyof C, keyof AllCases<Value, Err>>]: never;

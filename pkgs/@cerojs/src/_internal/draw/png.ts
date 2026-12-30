@@ -2,13 +2,19 @@ import { encodeIndexed, type Rgba } from "../../encoding/png.ts";
 import { check, checkSides, type Rect } from "./common.ts";
 
 export interface PngBase {
-  /** Empty space around the code, in modules. Scanners need it. */
+  /** Empty space around the code, in modules: a whole number, 0 or more. Scanners need this space. */
   readonly margin?: number;
-  /** Whole pixels for each module. */
+  /** Pixels for each module: a whole number, 1 or more. */
   readonly scale?: number;
-  /** `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`. Black by default. */
+  /**
+   * The color of the dark modules, and of any text: `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`. `#000` (black) by
+   * default.
+   */
   readonly color?: string;
-  /** The same, or `transparent`. White by default: scanners need the contrast. */
+  /**
+   * The color behind the code, in a format that `color` accepts, or `"transparent"`. `#fff` (white) by default.
+   * Scanners need contrast with `color`.
+   */
   readonly background?: string;
 }
 

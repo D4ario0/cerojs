@@ -4,7 +4,7 @@ import { onScopeDispose, shallowRef, type ShallowRef } from "vue";
 import type { ReadonlyRef } from "./index.ts";
 
 /**
- * The value of a `Ref`, as a Vue ref that follows it. Change it with the `Ref` itself.
+ * A Vue ref that follows the value of a cerojs `Ref`. To change the value, call `set` on the cerojs `Ref`.
  *
  * @example
  * ```vue
@@ -23,7 +23,7 @@ import type { ReadonlyRef } from "./index.ts";
  */
 export function useValue<A>(ref: ReadonlyRef<A>): Readonly<ShallowRef<A>> {
   const value = shallowRef(ref.get()) as ShallowRef<A>;
-  // Vue does not dispose of components on a server, so this would never stop.
+  // Vue does not dispose of components on a server, so a server subscription would never end.
   if (typeof window !== "undefined")
     onScopeDispose(
       ref.subscribe((next) => (value.value = next)),

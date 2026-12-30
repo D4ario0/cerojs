@@ -4,7 +4,7 @@ description: A function that can fail returns what went wrong, instead of throwi
 icon: Split
 ---
 
-This function says that it gives you a user. It leaves out everything else that can happen:
+This function says that it gives you a user. It omits everything else that can happen:
 
 ```ts
 async function loadUser(id: number): Promise<User> {
@@ -36,7 +36,7 @@ It is a normal value, so you can return it, keep it in a variable or put it in a
 
 ## Three ways to use it
 
-Take a request with a price as text, `{ "price": "12.50", "quantity": 3 }`, and work out the total in cents. The JSON can be malformed, its shape can be wrong, and the price may not be a number.
+Take a request with a price as text, `{ "price": "12.50", "quantity": 3 }`, and calculate the total in cents. The JSON can be malformed, its shape can be wrong, and the price may not be a number.
 
 All three versions have the same type: `(body: string) => Result<number, JsonError | SchemaError | NumError>`.
 
@@ -169,7 +169,7 @@ const charge = Result.fn("charge")(async function* (body: string) {
 
 The list also gets shorter as you handle things:
 
-| You write                                                          | The errors that are left               |
+| You write                                                          | The errors that remain                 |
 | ------------------------------------------------------------------ | -------------------------------------- |
 | `yield* step()`                                                    | Those of `step`, added to the rest     |
 | `Result.all([a, b])`                                               | Those of `a` and `b`                   |
@@ -206,4 +206,4 @@ Leave one out and it does not compile. [Errors](/cerojs/docs/errors) has how to 
 
 There are many implementations of `Result` for TypeScript, and most offer only that. What goes inside is up to you or your AI: a wrapper for `fetch`, another for `JSON.parse`, another for each library, in every project.
 
-In cerojs, those are done. `Json`, `Http`, `Csv`, `Webhook` and the rest already return a `Result` with named errors, so in the example above there is nothing to wrap. For what is not ours, [`Result.try`](/cerojs/docs/errors#catch-code-that-throws) turns what it throws into a value.
+cerojs includes them. `Json`, `Http`, `Csv`, `Webhook` and the rest already return a `Result` with named errors, so in the example above there is nothing to wrap. For what is not ours, [`Result.try`](/cerojs/docs/errors#catch-code-that-throws) turns what it throws into a value.

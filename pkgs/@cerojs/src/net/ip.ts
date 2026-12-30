@@ -1,12 +1,12 @@
 /**
  * IPv4 and IPv6 addresses and networks.
  *
- * `2001:DB8::1` and `2001:db8:0:0::1` are the same address, so comparing the text misses it. And a limit for
- * each address does not stop someone on IPv6, who usually has a whole /64 of them: `network` gives you what to
+ * `2001:DB8::1` and `2001:db8:0:0::1` are the same address, so a text comparison fails. Also, a rate limit per
+ * address does not stop an IPv6 user, who usually has a whole /64 of addresses. Use `network` to get the range to
  * count by.
  *
- * Both are plain objects, so they pass through RPC and storage. Reading is strict: four decimal parts without
- * leading zeros, or IPv6 without a zone (`%eth0`).
+ * `Address` and `Network` are plain objects, so they pass through structured clone in RPC and storage. Parsing
+ * is strict: IPv4 needs four decimal parts without leading zeros, and IPv6 cannot have a zone (`%eth0`).
  *
  * @example
  * ```ts
@@ -34,14 +34,17 @@ import {
 
 export { CidrError, IpError, parse, type Address, type Network } from "./address.ts";
 
-/** Read an address from a copy of its 4 or 16 bytes. */
+/** Make an address from a copy of 4 or 16 bytes. Another length is an `IpError`. */
 export function fromBytes(bytes: Uint8Array): Result<Address, IpError> {
   return bytes.length === 4 || bytes.length === 16
     ? Result.ok(addressOf(new Uint8Array(bytes)))
     : IpError.fail({ message: `An IP address has 4 or 16 bytes, not ${bytes.length}` });
 }
 
-/** Write an address in its one canonical form, which for IPv6 is that of RFC 5952. */
+/**
+ * Format an address. IPv6 uses the lowercase, shortened form of RFC 5952. The function writes an IPv4-mapped
+ * address in hex, such as `::ffff:a00:1`.
+ */
 export function format({ bytes }: Address): string {
   if (bytes.length === 4) return bytes.join(".");
   const groups = Array.from({ length: 8 }, (_, i) => (bytes[2 * i]! << 8) | bytes[2 * i + 1]!);
@@ -59,7 +62,7 @@ export function format({ bytes }: Address): string {
     : `${hex.slice(0, start).join(":")}::${hex.slice(start + length).join(":")}`;
 }
 
-/** Whether both are the same address. `::ffff:10.0.0.1` and `10.0.0.1` are not. */
+/** Whether `a` and `b` are the same address. `::ffff:10.0.0.1` and `10.0.0.1` are not equal. */
 export const equals = (a: Address, b: Address): boolean =>
   a.bytes.length === b.bytes.length && samePrefix(a.bytes, b.bytes, a.bytes.length * 8);
 
@@ -77,27 +80,27 @@ const maskByte = (prefix: number, i: number): number =>
   (0xff00 >> Math.max(0, Math.min(8, prefix - i * 8))) & 0xff;
 
 /**
- * The network of an address: the bits after `prefix` are cleared. An IPv6 client usually has a whole /64,
- * so limit by network instead of by address:
+ * The network of an address, with the bits after `prefix` set to zero. An IPv6 client usually has a whole /64,
+ * so rate limit IPv6 by network:
  *
  * ```ts
  * const key = Ip.network(ip, ip.version === 6 ? 64 : 32).map(Ip.formatNetwork);
  * ```
  *
- * A prefix over 32 for IPv4, or 128 for IPv6, is a `CidrError`.
+ * A prefix outside 0 to 32 for IPv4, or 0 to 128 for IPv6, is a `CidrError`.
  */
 export const network = (address: Address, prefix: number): Result<Network, CidrError> =>
   withPrefix(address, prefix).map(clear);
 
-/** Clear the bits after the prefix, which was checked. */
+/** Clear the bits after the prefix. The caller checked the prefix. */
 const clear = ({ address, prefix }: Network): Network => ({
   address: addressOf(address.bytes.map((byte, i) => byte & maskByte(prefix, i))),
   prefix,
 });
 
 /**
- * Read a network, such as `10.0.0.0/8`. `10.0.0.1/8` is an error, since it is more likely a typo than a
- * range. `IpInterface` reads those.
+ * Parse a network, such as `10.0.0.0/8`. `10.0.0.1/8` is an error, because it is more likely a typo than a
+ * range. Parse an address with its prefix with `IpInterface.parse`. Invalid text is a `CidrError`.
  */
 export function parseNetwork(text: string): Result<Network, CidrError> {
   return parseCidr(text).flatMap(withoutHostBits);
@@ -112,11 +115,14 @@ function withoutHostBits(value: Network): Result<Network, CidrError> {
       );
 }
 
-/** Write a network, such as `10.0.0.0/8`. */
+/** Format a network, such as `10.0.0.0/8`. */
 export const formatNetwork = ({ address, prefix }: Network): string =>
   `${format(address)}/${prefix}`;
 
-/** Read a network from its address followed by its netmask, 8 or 32 bytes, as X.509 name constraints have it. */
+/**
+ * Make a network from the address bytes followed by the netmask bytes, 8 or 32 bytes in total, as in X.509 name
+ * constraints. A wrong length, a mask with a gap, or address bits set after the mask give a `CidrError`.
+ */
 export function fromMaskBytes(bytes: Uint8Array): Result<Network, CidrError> {
   if (bytes.length !== 8 && bytes.length !== 32)
     return badCidr(`An address and its netmask have 8 or 32 bytes, not ${bytes.length}`);
@@ -129,12 +135,12 @@ export function fromMaskBytes(bytes: Uint8Array): Result<Network, CidrError> {
   return withoutHostBits({ address: addressOf(bytes.slice(0, size)), prefix });
 }
 
-/** Write a network as its address followed by its netmask: 8 bytes for IPv4 and 32 for IPv6. */
+/** Convert a network to its address bytes followed by its netmask bytes: 8 bytes for IPv4 and 32 for IPv6. */
 export function toMaskBytes({ address: { bytes }, prefix }: Network): Uint8Array<ArrayBuffer> {
   return Uint8Array.from([...bytes, ...Array.from(bytes, (_, i) => maskByte(prefix, i))]);
 }
 
-/** Whether an address is in a network. One of the other version never is, not even `::ffff:10.0.0.1` in `10.0.0.0/8`. */
+/** Whether `address` is in the network. An address of the other IP version never is, so `10.0.0.0/8` does not contain `::ffff:10.0.0.1`. */
 export const contains = ({ address: { bytes }, prefix }: Network, address: Address): boolean =>
   bytes.length === address.bytes.length && samePrefix(bytes, address.bytes, prefix);
 
@@ -169,11 +175,19 @@ const MAPPED: Range = [96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff];
 const NAT64: Range = [96, 0, 0x64, 0xff, 0x9b];
 
 /**
- * Whether an address is one of the internet. It is `false` for private, loopback, link-local, multicast,
- * documentation and other reserved ranges. An IPv4 address inside an IPv6 one (`::ffff:10.0.0.1`) is
- * judged by itself.
+ * Whether an address is a public internet address. It is `false` for private, loopback, link-local, multicast,
+ * documentation and other reserved ranges. For `::ffff:0:0/96` and `64:ff9b::/96`, the function judges the IPv4
+ * address inside.
  *
- * In doubt it says `false`: a few anycast services inside reserved ranges, such as `192.0.0.9`, and 6to4.
+ * In doubt, the result is `false`. This covers 6to4 addresses and some anycast services in reserved ranges, such
+ * as `192.0.0.9`.
+ *
+ * Check each resolved address of a name before your server connects. `Url.parsePublic` checks only the text.
+ *
+ * ```ts
+ * const found = await AddressResolver.resolve(dns, "example.com:443");
+ * const safe = found.map(all => all.every(({ address }) => Ip.isPublic(address)));
+ * ```
  */
 export function isPublic({ bytes }: Address): boolean {
   const isIn = ([prefix, ...start]: Range) => samePrefix(start, bytes, prefix);

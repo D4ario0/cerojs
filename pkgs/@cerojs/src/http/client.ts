@@ -18,42 +18,52 @@ import {
 } from "./errors.ts";
 import { call, canArriveTwice, notSent, type HttpOptions } from "./http.ts";
 
-/** The `authorization` header. A `token` function runs before each try, so it can refresh the token. */
+/**
+ * The `authorization` header. If `token` is a function, the client calls it before each try, so it can return a fresh token.
+ *
+ * If the function throws or rejects, that try fails with a `FetchError`. `timeoutMs` and `signal` do not stop
+ * the function, so give the function its own timeout.
+ */
 export type Auth =
   | { readonly type: "bearer"; readonly token: string | (() => string | Promise<string>) }
   | { readonly type: "basic"; readonly username: string; readonly password: string };
 
 type Value = string | number | boolean;
 
-/** A list repeats the key. `undefined` and `null` leave it out. */
+/** Query parameters by name. A list repeats the name for each value. The client omits `undefined` and `null`. */
 export type Query = Readonly<Record<string, Value | readonly Value[] | null | undefined>>;
 
-/** What a client, a route and a call can each set. */
+/** The options that `HttpClient.make`, a route and a call each accept. */
 export type ClientOptions = Omit<HttpOptions, "body" | "json" | "anyStatus"> & {
-  /** Sets `authorization`, unless `headers` has it. */
+  /** Sets the `authorization` header, unless `headers` already has one. */
   readonly auth?: Auth;
-  /** Added to the URL. */
+  /** The client appends these parameters to the URL. */
   readonly query?: Query;
 };
 
 type Method = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
 type Bodyless = "GET" | "HEAD";
 
-/** Reads the answer, whatever its status. */
+/** Reads the `Response`, whatever its status. */
 type Reader = (response: Response) => Result<any, any> | Promise<Result<any, any>>;
 
 type RouteOptions<M extends Method> = ClientOptions & {
-  /** The schema of the `json` you send, from Valibot, Zod, ArkType or any other Standard Schema. It is checked
-   * before sending, and gives `json` its type. */
+  /**
+   * A Standard Schema (Valibot, Zod, ArkType and others) for the `json` you send. It also gives `json` its type.
+   * The client validates `json` before sending, and sends the output of the schema, with its transforms and defaults.
+   */
   readonly input?: M extends Bodyless ? undefined : StandardSchemaV1;
   /**
-   * The schema of the JSON that comes back, of the same libraries, or a function that reads the answer. The function gets every status, also
-   * a 500. Without `output` the call gives the `Response`.
+   * How to read the response:
+   *
+   * - A Standard Schema: the call gives the response JSON, validated by the schema.
+   * - A function: it receives the `Response` for every status, including 500, and returns a `Result`.
+   * - Omitted: the call gives the `Response`.
    */
   readonly output?: StandardSchemaV1 | Reader;
 };
 
-/** One endpoint. Create it with `HttpClient.get`, `HttpClient.post` and the others. */
+/** One endpoint. Create a `Route` with `HttpClient.get`, `HttpClient.post` and the other route functions. */
 export type Route<M extends Method = Method, P extends string = string> = {
   readonly method: M;
   readonly path: P;
@@ -70,7 +80,7 @@ type Body<R extends Route> = R extends { readonly input: infer S extends Standar
     : | { readonly body?: BodyInit | null; readonly json?: undefined }
       | { readonly json: unknown; readonly body?: undefined };
 
-/** What a call takes: `params` for each `{name}` in the path, `json` or `body`, and any option of the client. */
+/** The options of a call: `params` for each `{name}` in the path, `json` or `body`, and any `ClientOptions`. */
 export type CallOptions<R extends Route> = ClientOptions &
   Body<R> &
   ([Params<R["path"]>] extends [never]
@@ -95,7 +105,7 @@ type CallError<R extends Route> =
         ? Result.InferError<Awaited<O>>
         : StatusError);
 
-/** One function for each route. */
+/** An object with one call function for each route. */
 export type HttpClient<Routes extends Record<string, Route>> = {
   readonly [K in keyof Routes]: (
     ...args: {} extends CallOptions<Routes[K]>
@@ -242,12 +252,29 @@ function withQuery(url: string, query: Query): string {
 }
 
 /**
- * Call an API as if it were an object with functions. Name each endpoint once, with its path and its
- * schemas, and call it by that name.
+ * Call an API as if it were an object with functions. Declare each endpoint once, with its path and its
+ * schemas, and call the endpoint by its name.
  *
- * Options go from the client to the route to the call, and the last one wins. `headers` and `query` are
- * joined by name, and any `signal` stops the call. `retry: undefined` turns off the retry of the client,
- * which already skips a `post` or `patch` without an `Idempotency-Key`, and a body that is a stream.
+ * The client, the route and the call can each set options. For most options, the call wins over the route, and
+ * the route wins over the client.
+ *
+ * - `headers` and `query`: the client merges them by name.
+ * - `signal`: any of the signals stops the call.
+ * - `retry: undefined` on a route or call turns off the `retry` of the client.
+ *
+ * The `retry` of the client does not apply to a `post` or `patch` without an `Idempotency-Key` header. It also
+ * does not apply to a `body` that is a stream.
+ *
+ * Each call gives a `Result`. Its possible errors depend on the route:
+ *
+ * | Route | Errors |
+ * | --- | --- |
+ * | Every route | `FetchError`, `TimeoutError`, `AbortError` |
+ * | A `{name}` in the path | adds `InvalidParam` |
+ * | Has `input` | adds `InvalidInput` |
+ * | No `output` | adds `StatusError` |
+ * | `output` is a schema | adds `StatusError`, `JsonError`, `SchemaError` |
+ * | `output` is a function | adds the errors of the `Result` that the function returns |
  *
  * @example
  * ```ts
@@ -272,7 +299,7 @@ function withQuery(url: string, query: Query): string {
  * const created = await api.createUser({ json: { name: "Ada" } });
  * ```
  *
- * @example Stop one call, or all those of a client
+ * @example Stop one call, or all the calls of a client
  * ```ts
  * const all = new AbortController();
  * const api = HttpClient.make(url, { signal: all.signal, routes });
@@ -280,15 +307,15 @@ function withQuery(url: string, query: Query): string {
  * const one = new AbortController();
  * const user = api.getUser({ params: { id: 1 }, signal: one.signal });
  * one.abort(); // AbortError in `user`
- * all.abort(); // and in every other call, also the later ones
+ * all.abort(); // AbortError in every other call, including later calls
  * ```
  */
 export const HttpClient = {
   /**
-   * Create a client. It sends nothing until you call a route, so it can be at module scope.
+   * Create a client. `make` sends no request, so you can call it at module scope.
    *
-   * @param baseUrl - The path of each route is added to it, so `/v1` stays. With a query or a fragment, every call
-   *   is a `FetchError`.
+   * @param baseUrl - The client appends each route path to `baseUrl`, so a prefix such as `/v1` stays. If `baseUrl`
+   *   has a query or a fragment, every call fails with a `FetchError`.
    */
   make,
   /** A `GET` route. */

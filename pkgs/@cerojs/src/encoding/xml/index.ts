@@ -1,12 +1,12 @@
 /**
  * Read and write XML.
  *
- * Banks, tax offices and old partners still speak it, and the usual answer is to join strings. That works
- * until a company is called `Smith & Sons`. Describe the document once with `Xml.document`, and get typed
- * values in both directions, with everything escaped.
+ * Banks, tax offices and older partner systems still use XML. Code that joins strings produces invalid XML when
+ * a company is called `Smith & Sons`. Describe the document once with `Xml.document`. You then write and read
+ * typed values, and writing escapes special characters.
  *
- * For anything else, such as signatures or a small request body, work with `Xml.Element`. Reading is strict,
- * and refuses DTDs, which is where the known attacks on XML readers come from.
+ * For other tasks, such as signatures or a small request body, use `Xml.Element`. `Xml.parse` is strict. It
+ * rejects DTDs, which enable the known attacks on XML readers.
  *
  * @example
  * ```ts

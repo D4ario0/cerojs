@@ -1,10 +1,14 @@
 /**
- * Bytes to Base64 text and back, in its two alphabets.
+ * Convert bytes to Base64 text and back, in the standard and the URL-safe alphabet.
  *
- * `btoa` throws with an emoji, and mixing the alphabets is worse: it works until a token has a `+` or a `/` in
- * it. `encode` and `decode` use the standard alphabet (`+` and `/`) with padding. `encodeUrl` and `decodeUrl`
- * use the URL-safe one (`-` and `_`) without padding, for URLs, file names and JWTs. Each decoder rejects the
- * other's characters.
+ * `btoa` throws for an emoji. Mixed alphabets cause a worse bug: decoding works until a token contains `+` or `/`.
+ *
+ * | Functions | Alphabet | Padding when writing | Use |
+ * | --- | --- | --- | --- |
+ * | `encode`, `decode` | standard, with `+` and `/` | yes | general Base64 |
+ * | `encodeUrl`, `decodeUrl` | URL-safe, with `-` and `_` | no | URLs, file names and JWTs |
+ *
+ * `decode` rejects `-` and `_`. `decodeUrl` rejects `+` and `/`.
  *
  * @example
  * ```ts
@@ -23,7 +27,7 @@ import { Result } from "../result.ts";
 import { TaggedError } from "../tagged-error.ts";
 import { encode as utf8 } from "./utf8.ts";
 
-/** The text is not valid Base64 in the alphabet it was read with. */
+/** The text is not valid Base64 in the alphabet of the decoding function, `decode` or `decodeUrl`. */
 export class Base64Error
   extends /* @__PURE__ */ TaggedError("Base64Error")<{
     cause: unknown;
@@ -35,7 +39,7 @@ const toBytes = (data: string | Uint8Array) => (typeof data === "string" ? utf8(
 /** Write bytes, or the UTF-8 bytes of a string, as padded Base64. */
 export const encode = (data: string | Uint8Array): string => encodeBase64(toBytes(data));
 
-/** Read Base64. Padding is required. ASCII whitespace is ignored. */
+/** Read standard Base64. The text must have correct padding. `decode` ignores ASCII whitespace. */
 export const decode = (text: string): Result<Uint8Array<ArrayBuffer>, Base64Error> =>
   Result.try(
     () => decodeBase64(text, { lastChunkHandling: "strict" }),
@@ -47,8 +51,8 @@ export const encodeUrl = (data: string | Uint8Array): string =>
   encodeBase64(toBytes(data), { alphabet: "base64url", omitPadding: true });
 
 /**
- * Read URL-safe Base64, padded or not. ASCII whitespace is ignored, so two texts can decode to the
- * same bytes: compare the bytes, not the text.
+ * Read URL-safe Base64, with or without padding. `decodeUrl` ignores ASCII whitespace. Different texts can
+ * therefore decode to equal bytes, so compare the decoded bytes, not the texts.
  */
 export const decodeUrl = (text: string): Result<Uint8Array<ArrayBuffer>, Base64Error> =>
   Result.try(

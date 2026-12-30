@@ -17,14 +17,18 @@ const FORMATS = {
   pretty,
 };
 
-/** How to print, for the place that reads the console. */
+/** The options of `Sink.console`. */
 export interface ConsoleOptions {
   /**
-   * Default: `"object"`, which Workers Logs indexes by field. Use `"json"` for hosts that read lines of
-   * text, such as Lambda, `"pretty"` for your terminal, or a function that returns what to print.
+   * How to print a record. Default: `"object"`.
+   *
+   * - `"object"`: the record object, which Workers Logs indexes by field.
+   * - `"json"`: a line of JSON, for hosts that read text, such as Lambda.
+   * - `"pretty"`: a readable line, for your terminal.
+   * - A function: the sink prints what it returns.
    */
   readonly format?: keyof typeof FORMATS | ((record: LogRecord) => unknown);
-  /** The lowest level this sink gets. */
+  /** The lowest level that this sink receives. Default: all levels. */
   readonly level?: Level;
 }
 

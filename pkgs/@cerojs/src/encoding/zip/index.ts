@@ -1,11 +1,12 @@
 /**
  * Write and read ZIP archives.
  *
- * A "Download all invoices" button is easy with ten. With ten thousand, an archive built in memory takes the
- * server down. Here writing is a stream: one file at a time, straight into the response.
+ * A "Download all invoices" button is easy with ten invoices. With ten thousand, an archive that you build in
+ * memory can crash the server. `Zip.write` returns a stream that adds one file at a time, so you can send it in
+ * the response.
  *
- * Reading works from the central directory at the end of the archive, once it is all there, not while it
- * arrives. It has a limit for what comes out, so a small file that someone uploads cannot fill your memory.
+ * `Zip.read` needs the whole archive, because it starts from the central directory at the end. It limits the
+ * total unpacked size, so a small uploaded file cannot fill your memory.
  *
  * @example
  * ```ts

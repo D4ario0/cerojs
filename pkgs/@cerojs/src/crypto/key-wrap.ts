@@ -1,13 +1,13 @@
 /**
- * Encrypt a key with another key, to store it or send it.
+ * Encrypt a key with another key, to store the key or send it.
  *
- * For when each customer has a key of their own: keep them all in the database, wrapped with one that is not
- * there. With AES-KW both sides share the wrapping key. With RSA-OAEP you wrap with the public key and unwrap
- * with the private one.
+ * For example, each customer has a data key. You store the data keys in the database, encrypted (wrapped) with
+ * a wrapping key that is not in the database. With AES-KW, the same key wraps and unwraps. With RSA-OAEP, the
+ * public key wraps and the private key unwraps.
  *
- * The key to wrap must be `extractable`, and the wrapping key does not need to be. AES-KW only takes a
- * multiple of 8 bytes, which `raw` keys are, and `jwk` and `pkcs8` often are not. RSA-OAEP only takes small
- * keys, up to 318 bytes with the pair that `generateKeyPair` makes.
+ * The key that you wrap must be `extractable`. The wrapping key does not need to be. AES-KW only wraps a
+ * multiple of 8 bytes. A `raw` AES key is such a multiple, but `jwk` and `pkcs8` often are not. RSA-OAEP only
+ * wraps small keys: at most 318 bytes with the pair from `generateKeyPair`.
  *
  * @example
  * ```ts
@@ -38,7 +38,7 @@ import type { Format, ImportOptions } from "./key-format.ts";
 import * as WebCrypto from "./web-crypto.ts";
 import type { KeyOptions } from "./web-crypto.ts";
 
-/** The formats a key can be wrapped in. Unwrap it with the same one. */
+/** The formats in which you can wrap a key. Unwrap with the same format that you used to wrap. */
 export type WrapFormat = Exclude<Format, "pem">;
 
 /** Make an AES-KW key, of 256 bits by default. */
@@ -73,7 +73,10 @@ const scheme = (operation: string, key: CryptoKey): Result<string, CryptoError> 
     return key.algorithm.name;
   });
 
-/** Wrap a key. `raw` is for symmetric keys, `pkcs8` and `jwk` for private ones. */
+/**
+ * Wrap a key. Use `raw` for symmetric keys, and `pkcs8` or `jwk` for private keys. A key that is not
+ * extractable, or a key size that the wrapping key cannot wrap, is a `CryptoError`.
+ */
 export const wrap = (
   key: CryptoKey,
   wrappingKey: CryptoKey,
@@ -89,7 +92,14 @@ export const wrap = (
     );
   });
 
-/** Unwrap a key, with the format it was wrapped in and what it is for. */
+/**
+ * Unwrap a key. Give the format that `wrap` used (`raw` by default), the algorithm and the usages of the key.
+ * You cannot export the key unless you pass `extractable: true`.
+ *
+ * A wrong wrapping key, changed bytes or a key of another type are an `UnwrapFailed`. A wrapping key for
+ * another algorithm is a `CryptoError`. Usages that do not fit are a `CryptoError`, except with `jwk`, where
+ * they are an `UnwrapFailed`.
+ */
 export const unwrap = /* @__PURE__ */ Result.fn("KeyWrap.unwrap")(async function* (
   bytes: Uint8Array,
   wrappingKey: CryptoKey,

@@ -5,8 +5,8 @@ import { useSyncExternalStore } from "react";
 import type { ReadonlyRef } from "./index.ts";
 
 /**
- * The value of a `Ref`. The component renders again when it changes. To follow only a part, make it once
- * outside the component: `const count = cart.map(cart => cart.items.length)`.
+ * The value of a `Ref`. The component renders again when the value changes. To follow only a part of the value,
+ * create a mapped `Ref` once, outside the component: `const count = cart.map(cart => cart.items.length)`.
  *
  * @example
  * ```tsx

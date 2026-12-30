@@ -1,7 +1,8 @@
 /**
- * From `host:port` to addresses to connect to.
+ * Turn `host:port` into addresses that you can connect to.
  *
- * People write names, and a socket needs addresses. An IP address stays as it is, and a name is looked up.
+ * Users type domain names, but a socket needs IP addresses. `resolve` returns an IP address unchanged and looks
+ * up a domain name with DNS.
  *
  * @example
  * ```ts
@@ -34,8 +35,26 @@ export interface SocketAddress {
 }
 
 /**
- * Get at least one address, without repeating any. Those of `fe80::/10` that DNS gives are left out: they
- * only work together with a network card, which DNS does not name.
+ * Get at least one address, without duplicates. It omits the link-local `fe80::/10` addresses from DNS, because
+ * they need a network interface, which DNS does not give.
+ *
+ * A string `target` needs a port, such as `example.com:443`. An IP address needs no DNS query. It fails with:
+ *
+ * | Error | When |
+ * | --- | --- |
+ * | `HostError` | bad host, missing port, or an IP address of the wrong `family` |
+ * | `PortError` | bad port |
+ * | `DnsNotFound` | no usable address |
+ * | `DnsError` | no usable DNS answer |
+ *
+ * ```ts
+ * const found = await AddressResolver.resolve(dns, "example.com:443");
+ * found.match({
+ *   Ok: all => all.length,
+ *   DnsError: e => (e.temporary ? "Try again" : e.message),
+ *   Unknown: e => e.message,
+ * });
+ * ```
  */
 export function resolve(
   dns: Resolver,

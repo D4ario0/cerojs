@@ -1,12 +1,13 @@
 /**
- * Read and write a `CryptoKey` in the formats other systems use.
+ * Read and write a `CryptoKey` in the formats that other systems use.
  *
- * Keys usually come as a PEM file, and Web Crypto does not read PEM. This does, and also `raw` bytes, `spki`
- * for public keys, `pkcs8` for private ones and `jwk`.
+ * Keys often come as a PEM file, and Web Crypto does not read PEM. `KeyFormat` reads and writes PEM. It also
+ * reads and writes `raw` bytes, `spki` for public keys, `pkcs8` for private keys, and `jwk`.
  *
- * `decode` needs to know what the key is for, whatever the format. In PEM it also reads the older `RSA PRIVATE
- * KEY`, and skips anything else in the file. PEM with a password and `EC PRIVATE KEY` are not read. For
- * certificates use `cerojs/crypto/x509`.
+ * For every format, `decode` needs the algorithm and the usages of the key. In PEM, `decode` also reads the
+ * older `RSA PRIVATE KEY` block. The PEM must contain exactly one public or private key block, and `decode`
+ * skips other blocks. `decode` does not read password-protected PEM or `EC PRIVATE KEY`. For certificates, use
+ * `cerojs/crypto/x509`.
  *
  * @example
  * ```ts
@@ -29,7 +30,7 @@ import { InvalidKey, type CryptoError } from "./errors.ts";
 import * as WebCrypto from "./web-crypto.ts";
 import type { KeyOptions } from "./web-crypto.ts";
 
-/** What a key looks like in each format. */
+/** The type of a key in each format. */
 export interface Encoded {
   raw: Uint8Array<ArrayBuffer>;
   spki: Uint8Array<ArrayBuffer>;
@@ -40,23 +41,26 @@ export interface Encoded {
 /** The formats of {@link Encoded}. */
 export type Format = keyof Encoded;
 
-/** What `decode` takes: bytes may also be a view of shared memory. */
+/** The value that `decode` takes. Byte formats also accept a view of shared memory. */
 type Input<F extends Format> = Encoded[F] extends Uint8Array ? Uint8Array : Encoded[F];
 
-/** What the key is, which Web Crypto does not work out by itself. */
+/** The options of `decode`. Web Crypto cannot detect the algorithm or the use of a key, so you give them. */
 export interface ImportOptions extends KeyOptions {
   readonly algorithm:
     | AlgorithmIdentifier
     | RsaHashedImportParams
     | EcKeyImportParams
     | HmacImportParams;
-  /** What the key may be used for, such as `["verify"]`. */
+  /** The operations that the key can do, such as `["verify"]`. */
   readonly usages: readonly KeyUsage[];
 }
 
 /**
- * Write a key. It must have been made or read with `extractable: true`, unless it is public. `pem` is for
- * public and private keys only.
+ * Write a key in `format`. The key must be extractable: make or read it with `extractable: true`. A generated
+ * public key is always extractable. A public key from `decode` is extractable only with that option.
+ *
+ * Only public and private keys have a `pem` form. A key that is not extractable, or a format that does not fit
+ * the key, is a `CryptoError`.
  */
 export const encode = <F extends Format>(
   key: CryptoKey,
@@ -109,7 +113,12 @@ function parsePem(
     .mapError((message) => InvalidKey.make({ message }));
 }
 
-/** Read a key. It cannot be exported again unless you pass `extractable: true`. */
+/**
+ * Read a key. You cannot export the key again unless you pass `extractable: true`.
+ *
+ * Bad bytes, or a key for another algorithm, are an `InvalidKey`. Wrong `usages` are an `InvalidKey` for `pem`
+ * and `jwk`, and a `CryptoError` for the other formats.
+ */
 export function decode<F extends Format>(
   value: Input<NoInfer<F>>,
   format: F,

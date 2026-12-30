@@ -1,10 +1,13 @@
 import type { Fields, Logger } from "../logger.ts";
 
-/** What to add to the line of a request. */
+/** The options of the request middleware for Hono and Koa. */
 export interface RequestOptions<Context> {
   /**
-   * More fields, read once the response is known. They replace those of the line, and `undefined` removes
-   * one. Write the type of the context, which cannot be inferred from `app.use`.
+   * Returns more fields for the request record. The middleware calls it after the request finishes. A returned key
+   * replaces the default field, and the value `undefined` removes the field.
+   *
+   * Annotate the type of `context`, because TypeScript cannot infer it from `app.use`. If `fields` throws, the record
+   * has `fieldsError` instead, and the request continues.
    */
   readonly fields?: (context: Context) => Fields;
 }
@@ -16,7 +19,7 @@ interface Outcome {
   readonly error?: unknown;
 }
 
-/** Start timing a request. Call the result once it is over, to write its line. */
+/** Start timing a request. When the request ends, call the returned function to write the record. */
 export function startRequest<Context>(
   log: Logger,
   context: Context,
@@ -31,7 +34,7 @@ export function startRequest<Context>(
       path,
       status,
       durationMs,
-      // A 4xx is the caller's mistake. Its stack would only look like a failure of ours.
+      // A 4xx is a mistake of the caller. A stack would make it look like a server failure.
       ...(status >= 500 && { error }),
       ...readFields(context, options),
     });
@@ -45,6 +48,6 @@ function readFields<Context>(
   try {
     return fields?.(context);
   } catch (cause) {
-    return { fieldsError: cause }; // logging does not break the request
+    return { fieldsError: cause }; // a logging failure must not break the request
   }
 }

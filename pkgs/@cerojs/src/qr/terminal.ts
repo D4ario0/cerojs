@@ -3,13 +3,14 @@ import { image, type TerminalBase } from "../_internal/draw/terminal.ts";
 import { layout, type Renderer } from "./drawing.ts";
 import { Result } from "../result.ts";
 
-/** By default the margin is 4 modules. */
+/** The options of `terminal`. The default margin is 4 modules. */
 export interface TerminalOptions extends TerminalBase {}
 
 /**
- * Draw with block characters, for a terminal with light text on a dark background.
+ * Draw with block characters, for a terminal with light text on a dark background. For dark text on a light
+ * background, set `invert: true`.
  *
- * It gives an `InvalidDrawing` for options that it cannot draw.
+ * Options that `terminal` cannot draw give an `InvalidDrawing`.
  */
 export const terminal = (
   options: TerminalOptions = {},

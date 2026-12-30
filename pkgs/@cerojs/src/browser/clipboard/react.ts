@@ -7,7 +7,8 @@ import type { AsyncResult } from "../../result.ts";
 import { copier, type ClipboardError } from "./index.ts";
 
 /**
- * The state of a copy button: `copied` is `true` for a moment after copying, 2 seconds by default.
+ * The state and action of a copy button. After a successful copy, `copied` is `true` for `ms` milliseconds, 2000 by
+ * default.
  *
  * @example
  * ```tsx

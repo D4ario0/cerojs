@@ -1,11 +1,14 @@
 import { TaggedError } from "../../tagged-error.ts";
 
-/** What the images of a QR code and of a barcode are made of: dark rectangles, in modules. */
+/** What makes up the images of a QR code and of a barcode: dark rectangles, in modules. */
 export type Rect = readonly [x: number, y: number, width: number, height: number];
 
 /**
- * The code cannot be drawn with these options. They often come from a form or a URL, and whether a PNG gets too
- * large depends on the text as well.
+ * `svg`, `png` or `terminal` cannot draw the code. The cause is usually a bad option. Options often come from a
+ * form or a URL, so a bad option is a failure and not a crash.
+ *
+ * Whether an image gets too large also depends on the encoded text. `png` also fails this way in a runtime
+ * without `CompressionStream`.
  */
 export class InvalidDrawing
   extends /* @__PURE__ */ TaggedError("InvalidDrawing")<{ message: string; cause?: unknown }> {}

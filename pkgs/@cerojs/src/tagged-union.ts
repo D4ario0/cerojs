@@ -3,31 +3,54 @@ import type { TaggedValue } from "./tagged-class.ts";
 import { TaggedError } from "./tagged-error.ts";
 
 /**
- * The data is not one of the variants: there is nothing yet, or it is of a variant you renamed or removed, which
- * can still be in storage.
+ * The data does not match a variant. The data can be missing. It can also come from a variant that you renamed or
+ * removed but that is still in storage.
  */
 export class UnknownVariant
   extends /* @__PURE__ */ TaggedError("UnknownVariant")<{
     message: string;
-    /** The `_tag` it has, if any. */
+    /** The `_tag` of the data, if the data has a string `_tag`. */
     tag: string | undefined;
-    /** What the class of the variant threw, when it refused the data. */
+    /** The value that the constructor of the variant class threw, if it threw. */
     cause?: unknown;
   }> {}
 
 /** A class made with `TaggedClass`. */
 export type VariantClass = { readonly _tag: string; new (...args: any[]): TaggedValue };
 
-/** What {@link TaggedUnion} returns. */
+/** The object that {@link TaggedUnion} returns. */
 export interface TaggedUnionOf<Classes extends readonly VariantClass[]> {
-  /** The classes, such as for `Fsm.define`. */
+  /** The variant classes. You can pass them to `Fsm.define`. */
   readonly variants: Classes;
   /**
-   * The constructor for when only the tag says which class it is, as with a row, JSON or what arrives over RPC. It
-   * calls the one of that class with the data. It does not check the fields: read data you do not trust with a schema first. A value comes back as it is.
+   * Make a value from plain data, such as a database row, JSON or an RPC payload. `from` picks the class by the
+   * `_tag` of the data, and calls its constructor with the data. An instance of a variant class returns unchanged.
+   *
+   * `from` does not check the fields: validate untrusted data with a schema first.
+   *
+   * `from` fails with `UnknownVariant` when:
+   *
+   * - the data has no `_tag`,
+   * - no class has the `_tag`, or
+   * - the constructor throws.
+   *
+   * @example
+   * ```ts
+   * import { TaggedClass, TaggedUnion } from "cerojs";
+   *
+   * class Free extends TaggedClass("Free") {}
+   * class Pro extends TaggedClass("Pro")<{ seats: number }> {}
+   * const Tier = TaggedUnion([Free, Pro]);
+   *
+   * const stored: unknown = JSON.parse('{"_tag":"Pro","seats":5}');
+   * const seats = Tier.from(stored).match({
+   *   Ok: tier => tier.match({ Free: () => 1, Pro: pro => pro.seats }),
+   *   UnknownVariant: () => 0, // such as a removed plan that is still in storage
+   * });
+   * ```
    */
   from(data: unknown): Result<InstanceType<Classes[number]>, UnknownVariant>;
-  /** Whether a value was made by one of the classes. Plain data with the same `_tag` was not. */
+  /** Whether a value is an instance of a variant class. Plain data with the same `_tag` is not an instance. */
   is(value: unknown): value is InstanceType<Classes[number]>;
 }
 
@@ -39,8 +62,8 @@ type Duplicate<Classes> = Classes extends readonly [
   : never;
 
 /**
- * The tags of the classes that `from` cannot make from their data: it calls the constructor with it, and theirs
- * takes something else.
+ * The tags of the classes that `from` cannot build. `from` passes the data to the constructor, but these classes have
+ * a constructor with other parameters.
  */
 export type OwnConstructor<Class> = Class extends {
   readonly _tag: infer Tag;
@@ -58,7 +81,7 @@ type Broken<Classes extends readonly VariantClass[]> =
   | OwnConstructor<Classes[number]>;
 
 /**
- * Two of the classes have the same tag, or one has a constructor of its own. Only for the types.
+ * The overload for two classes with the same tag, or a class with its own constructor. It exists only for the types.
  * @internal
  */
 export function TaggedUnion<const Classes extends readonly VariantClass[]>(
@@ -67,11 +90,11 @@ export function TaggedUnion<const Classes extends readonly VariantClass[]>(
   readonly "These tags are there twice, or their class has its own constructor": Broken<Classes>;
 };
 /**
- * The classes of a value that is one of several, in one place. A type such as `Free | Pro` is gone when the code
- * runs, so it cannot tell which class the data from storage belongs to. This can, with `from`.
+ * Group the classes of a value with several variants. A type such as `Free | Pro` does not exist at runtime, so it
+ * cannot pick a class for stored data. `TaggedUnion(...).from` picks the class.
  *
- * The classes are those of `TaggedClass`, with their methods. When the variants only have data, `TaggedEnum`
- * writes the classes for you.
+ * Pass classes made with `TaggedClass`, which can have methods. When the variants only hold data, use `TaggedEnum`,
+ * which creates the classes.
  *
  * @example
  * ```ts
@@ -98,10 +121,11 @@ export function TaggedUnion<const Classes extends readonly VariantClass[]>(
  * ```
  *
  * @remarks
- * Each class needs a tag of its own, and the constructor of `TaggedClass`: `from` calls it with the data, and one
- * that takes `(seats: number)` would get all of it as `seats`. When a class breaks a rule, what you get has no
- * `from`, `is` or `variants`, so using it does not compile. To make a value from other arguments, write a
- * static method that calls `make`.
+ * Each class needs its own tag, and must keep the constructor of `TaggedClass`. `from` passes the whole data object
+ * to the constructor. A constructor `(seats: number)` would receive that object as `seats`.
+ *
+ * When a class breaks one of these rules, the returned type has no `from`, `is` or `variants`. So code that uses
+ * them does not compile. To make a value from other arguments, write a static method that calls `make`.
  */
 export function TaggedUnion<const Classes extends readonly VariantClass[]>(
   variants: Classes,
@@ -132,14 +156,14 @@ export function TaggedUnion(variants: readonly VariantClass[]): unknown {
 }
 
 export namespace TaggedUnion {
-  /** The type of its values: `type Tier = TaggedUnion.Infer<typeof Tier>`. */
+  /** The type of the values of a union: `type Tier = TaggedUnion.Infer<typeof Tier>`. */
   export type Infer<Union extends { readonly variants: readonly VariantClass[] }> = InstanceType<
     Union["variants"][number]
   >;
 
   /**
-   * The plain data of its values, for a method that is called over RPC. It takes `{ ...tier }`, and not `tier`:
-   * RPC refuses an instance of a class, and with this type that does not compile.
+   * The plain data of the values, for the parameter of an RPC method. Pass `{ ...tier }`, not `tier`. RPC refuses
+   * class instances, and with this type, passing `tier` does not compile.
    */
   export type Data<Union extends { readonly variants: readonly VariantClass[] }> = DataOf<
     Union["variants"][number]

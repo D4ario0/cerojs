@@ -1,8 +1,8 @@
 /**
- * Values that change, and state told as a program.
+ * Observable values (`Ref`) and finite state machines (`Fsm`).
  *
- * A `Ref` holds a value and tells who is listening. An `Fsm` is a program told as its states. Both are boxes
- * that carry data over time, not one-off functions.
+ * A `Ref` holds a value and notifies its listeners when the value changes. An `Fsm` defines the states of a process
+ * and the moves between states. Both are for data that changes over time.
  * @module
  */
 

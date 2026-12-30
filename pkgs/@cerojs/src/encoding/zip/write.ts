@@ -25,7 +25,7 @@ import { messageOf } from "../not-writable.ts";
 import { ZipError } from "./error.ts";
 import type { Entry } from "./types.ts";
 
-/** A stream that starts the generator again each time it is read, as `Stream.from` wants a fresh source. */
+/** A stream that calls `open` for a new generator each time you read the stream. */
 const generate = (open: () => AsyncGenerator<unknown>): Stream<any, any> =>
   Stream.from({ [Symbol.asyncIterator]: open });
 
@@ -152,10 +152,28 @@ function zip64Locator(zip64EocdOffset: number): Uint8Array {
 }
 
 /**
- * Write entries to a ZIP archive, one file at a time in memory. Content given as a whole string or
- * `Uint8Array` is compressed and its CRC-32 put directly in the local header. Content given as a stream
- * is deflated as it arrives; since its size is not known up front, the header gets flag bit 3 and the
- * size and CRC-32 follow the data in a data descriptor.
+ * Write entries to a ZIP archive as a stream, with one file in memory at a time. For `string` or `Uint8Array`
+ * content, `write` puts the CRC-32 and sizes in the local header. It compresses the content unless `compress` is
+ * `false`. It compresses stream content as the content arrives. The size is then unknown in advance, so the header
+ * sets flag bit 3. A data descriptor after the data holds the size and CRC-32.
+ *
+ * The returned stream ends with a `ZipError` for one of these:
+ *
+ * - an invalid or repeated path
+ * - `compress: false` with stream content
+ * - a file of 4 GiB or more
+ * - a `ReadableStream`, of entries or of content, that breaks
+ *
+ * A failed `Result` from the entries or from a content stream ends the returned stream with the same error. The
+ * stream has already delivered earlier entries, so the archive is then incomplete.
+ *
+ * @example
+ * ```ts
+ * const archive = Zip.write([
+ *   { path: "notes.txt", content: "hello" },
+ *   { path: "photo.jpg", content: photo, compress: false }, // already compressed
+ * ]);
+ * ```
  */
 export function write<E = never>(
   entries: Source<Entry<E> | Result<Entry<E>, E>>,
@@ -275,7 +293,7 @@ async function* archive<E>(
     let csize = 0;
     for await (const chunk of compressStream(counted, "deflate-raw")) {
       if (!chunk.ok) {
-        // The error of the content goes out as it is, and one of the compression is ours.
+        // Without a content failure, the compression failed. Otherwise report the failure of the content.
         if (!failure) return yield notCompressed(entry.path, chunk.error);
         return yield isReadable(entry.content)
           ? ZipError.fail({

@@ -1,12 +1,11 @@
 /**
- * What JavaScript arrays lack: working with two lists at once, batches, duplicates and splitting in two.
+ * Array functions that JavaScript lacks: `zip`, `chunks`, `uniqueBy` and `partition`.
  *
- * An API takes 100 items per call and you have 1,234. An import has good rows and bad ones, and you want both
- * lists. Every function returns a new array. Only `chunks` can fail, for a
- * size that makes no sense.
+ * For example, send 1,234 items to an API that takes 100 per call, or split import rows into good and bad lists.
+ * Every function returns new arrays. Only `chunks` can fail, with `InvalidSize`.
  *
- * To group use `Object.groupBy`, and for the index of each item `items.entries()`. For lists that do not fit
- * in memory, `Stream` has the same operations.
+ * To group items, use `Object.groupBy`. To get the index of each item, use `items.entries()`. For lists that do not
+ * fit in memory, `Stream` has `zip`, `chunks` and `partitionResults`.
  *
  * @example
  * ```ts
@@ -21,21 +20,27 @@
 import { Result } from "../result.ts";
 import { TaggedError } from "../tagged-error.ts";
 
-/** The size of a batch is not a whole number of at least 1. */
+/** The `size` passed to `chunks` is not a safe integer of at least 1. */
 export class InvalidSize
   extends /* @__PURE__ */ TaggedError("InvalidSize")<{
     size: number;
     message: string;
   }> {}
 
-/** Pair the items of two lists by position. Ends with the shorter one. */
+/**
+ * Pair the items of two lists by position, such as names and scores. The result has the length of the shorter list.
+ * `zip` drops the extra items of the longer list without a failure.
+ */
 export const zip = <A, B>(first: readonly A[], second: readonly B[]): [A, B][] =>
   Array.from({ length: Math.min(first.length, second.length) }, (_, index) => [
     first[index]!,
     second[index]!,
   ]);
 
-/** Split into lists of `size`, to work in batches. The last one can be shorter. */
+/**
+ * Split into lists of `size` items, to work in batches. The last list can be shorter. A `size` that is not a safe
+ * integer of at least 1 is an `InvalidSize`.
+ */
 export function chunks<T>(items: readonly T[], size: number): Result<T[][], InvalidSize> {
   if (!Number.isSafeInteger(size) || size < 1) {
     return InvalidSize.fail({
@@ -49,7 +54,18 @@ export function chunks<T>(items: readonly T[], size: number): Result<T[][], Inva
   return Result.ok(out);
 }
 
-/** Keep the first item for each key. For plain values, `[...new Set(items)]` is enough. */
+/**
+ * Keep the first item for each key, in order. Keys compare as in a `Set`, so two objects with equal content are two
+ * different keys.
+ * For plain values, `[...new Set(items)]` is enough.
+ *
+ * @example
+ * ```ts
+ * import { Arr } from "cerojs/utils";
+ *
+ * Arr.uniqueBy([{ id: 1 }, { id: 2 }, { id: 1 }], (user) => user.id); // [{ id: 1 }, { id: 2 }]
+ * ```
+ */
 export function uniqueBy<T>(items: readonly T[], keyOf: (item: T) => unknown): T[] {
   const seen = new Set<unknown>();
   return items.filter((item) => {
@@ -60,7 +76,18 @@ export function uniqueBy<T>(items: readonly T[], keyOf: (item: T) => unknown): T
   });
 }
 
-/** Split in two: the items that pass the test, and the rest. */
+/**
+ * Split into two lists: the items that pass the test, and the other items. Both lists keep the order. A type guard
+ * narrows the types of both lists.
+ *
+ * @example
+ * ```ts
+ * import { Arr } from "cerojs/utils";
+ *
+ * const [numbers, texts] = Arr.partition([1, "a", 2], (item) => typeof item === "number");
+ * // numbers: number[] is [1, 2], texts: string[] is ["a"]
+ * ```
+ */
 export function partition<T, Kept extends T>(
   items: readonly T[],
   test: (item: T) => item is Kept,

@@ -1,8 +1,9 @@
 import type { AnyTaggedError } from "../tagged-error.ts";
 
 /**
- * A result as a plain object, which structured clone and JSON can carry. The fields of the error travel
- * with it but are not in the type: `Result.deserialize` gives them back through the error's class.
+ * A result as a plain object, which structured clone and JSON can carry. The plain object holds the fields of the
+ * error, but this type does not list them. `Result.deserialize` gives the fields back through the class of the
+ * error.
  */
 export type Serialized<Value, Tag extends string> =
   | { readonly ok: true; readonly value: Value }
@@ -15,8 +16,9 @@ type IsInstance<Value> = 0 extends 1 & Value
     : false;
 
 /**
- * What `Result.serialize` gives. RPC refuses the value of a `TaggedClass`, so for one of those it is a type that
- * `Result.deserialize` does not take, and whose name says what to do.
+ * What `Result.serialize` gives. RPC refuses an instance of a `TaggedClass`. So for such a value, `Reply` is a
+ * type that
+ * `Result.deserialize` does not take. The name of that type says what to do.
  */
 export type Reply<Value, Tag extends string> =
   true extends IsInstance<Value>

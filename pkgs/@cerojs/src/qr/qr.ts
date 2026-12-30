@@ -5,12 +5,12 @@ import { drawSymbol, matGet } from "./encoder/bitmap.ts";
 import { detectType, encodeSegments, utf8Length } from "./encoder/segments.ts";
 import { MODES, capacity } from "./encoder/tables.ts";
 
-/** How much of the code can be damaged and still be read: about 7% (`L`), 15% (`M`), 25% (`Q`) or 30% (`H`). */
+/** The share of a code that can be damaged and still read: about 7% (`L`), 15% (`M`), 25% (`Q`) or 30% (`H`). */
 export type Recovery = "L" | "M" | "Q" | "H";
 
-/** How to encode the text. */
+/** The encoding options. */
 export interface QrOptions {
-  /** More recovery makes a larger code. `"M"` by default. */
+  /** The {@link Recovery} level, `"M"` by default. A higher level makes a larger code. */
   readonly recovery?: Recovery;
 }
 
@@ -18,11 +18,11 @@ const LEVELS = { L: "low", M: "medium", Q: "quartile", H: "high" } as const;
 
 /** A QR code, for links, payments, tickets and any other text. */
 export class Qr {
-  /** What the code says. */
+  /** The encoded text. */
   readonly text: string;
-  /** How much of it can be damaged. */
+  /** The {@link Recovery} level of the code. */
   readonly recovery: Recovery;
-  /** A square, without the margin: `modules[y][x]` is `true` where it is dark. */
+  /** The square of modules, without the margin. `modules[y][x]` is `true` for a dark module. */
   readonly modules: Matrix;
 
   private constructor(text: string, recovery: Recovery, modules: Matrix) {
@@ -32,7 +32,7 @@ export class Qr {
   }
 
   /**
-   * Encode text in the smallest code that holds it. The largest one holds, by `recovery`:
+   * Encode text in the smallest code that holds the text. The capacity of the largest code depends on `recovery`:
    *
    * | | Bytes of UTF-8 | Digits, `A` to `Z`, space and `$%*+-./:` | Digits |
    * | --- | --- | --- | --- |
@@ -40,6 +40,16 @@ export class Qr {
    * | `M` | 2,331 | 3,391 | 5,596 |
    * | `Q` | 1,663 | 2,420 | 3,993 |
    * | `H` | 1,273 | 1,852 | 3,057 |
+   *
+   * Longer text is a `QrTooLong`. A `recovery` other than `L`, `M`, `Q` or `H` is an `InvalidRecovery`.
+   *
+   * @example
+   * ```ts
+   * import { Qr, svg } from "cerojs/qr";
+   *
+   * const image = Qr.encode("https://example.com", { recovery: "H" }).flatMap((qr) => qr.render(svg()));
+   * // Result<string, QrTooLong | InvalidRecovery | InvalidDrawing>
+   * ```
    */
   static encode(
     text: string,
@@ -76,7 +86,7 @@ export class Qr {
     });
   }
 
-  /** Draw it, for example with `svg()`. It gives what the renderer gives. */
+  /** Draw the code with a renderer, such as `svg()`. `render` returns the result of the renderer. */
   render<Out>(renderer: Renderer<Out>): Out {
     const far = this.modules.length - 7;
     return renderer.render({

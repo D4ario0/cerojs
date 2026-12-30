@@ -36,7 +36,7 @@ export class HttpMailer extends Service<{ url: string }> implements Mailer {
 ```
 
 - **`mapError`** turns the ways in which a request can fail into the one that `Orders` knows. The original stays in `cause`, for the log.
-- **[`Idempotent.key`](/cerojs/docs/api/utils/idempotent)** makes the key that tells the email service that two requests are the same receipt. It is a hash of what identifies the receipt, so every retry gets the same key. The amount and the email are left out: if they change, it is still the receipt of the same order.
+- **[`Idempotent.key`](/cerojs/docs/api/utils/idempotent)** makes the key that tells the email service that two requests are the same receipt. It is a hash of what identifies the receipt, so every retry gets the same key. The key does not include the amount or the email: if they change, it is still the receipt of the same order.
 - **`Http`** does not repeat a `post` without an `idempotency-key`, since it could arrive twice. The email service has to support that header.
 
 ## Receive the webhook
@@ -127,7 +127,7 @@ The shop sends the webhook again until it gets a 2xx, so the status you answer w
 | It arrived twice | `AlreadyPlaced` | 200 | Stops sending it |
 | The database or the email service is down | `DbError`, `MailError` | 503 | Sends it again |
 
-A secret that is badly configured (`InvalidKey`) and a runtime without Web Crypto (`CryptoError`) also get a 503, and end up in the log.
+A secret that is badly configured (`InvalidKey`) and a runtime without Web Crypto (`CryptoError`) also get a 503, and the log records them.
 
 ## Why write it this way
 
@@ -157,10 +157,10 @@ The problem comes later. Each project gets its own version, and each version cha
 
 ### The rules are in the code
 
-An order has a positive amount. It is placed once. It is not saved until its receipt is sent. These are invariants: things that must always be true. Here each one has a place where it is checked, and most have an error with a name for when it is not met.
+An order has a positive amount. The Worker places it once. The Worker saves it only after the email service accepts its receipt. These are invariants: things that must always be true. Here the code checks each one in a known place. Most of them have a named error for when the check fails.
 
-An order that is only placed has few rules. When it can also be paid, shipped and refunded, more of them depend on its state, and that is where a missing `if` ships an order that nobody paid. [`Fsm`](/cerojs/docs/api/state/fsm) lets you define each state and the events it accepts. Any other event is a `TransitionError`, so that bug becomes an error that you handle instead of an order that you have to fix.
+An order that you only place has few rules. When you can also pay, ship and refund it, more rules depend on its state. There, a missing `if` ships an order that nobody paid. [`Fsm`](/cerojs/docs/api/state/fsm) lets you define each state and the events it accepts. Any other event is a `TransitionError`, so that bug becomes an error that you handle instead of an order that you have to fix.
 
 ---
 
-This code is in the tests of cerojs, which run it on a D1 database, with signed requests, a wrong signature and an email service that fails.
+This code is in the tests of cerojs. They run it on a D1 database, with signed requests, a wrong signature and an email service that fails.

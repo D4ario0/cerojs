@@ -1,21 +1,26 @@
 /**
- * Hand something to another app with the menu of the device: a chat, the mail, a nearby phone.
+ * Send content to another app with the share menu of the device, such as to a chat, mail or a nearby phone.
  *
- * Many computers have no such menu, and closing it is not a failure. Both have a name here, so you can offer
- * to copy the link in one case, and do nothing in the other.
+ * Many computers have no share menu. A user who closes the menu did not cause a real failure. `share` returns
+ * `ShareUnavailable` for the first case, so you can offer to copy the link. It returns `ShareCancelled` for the
+ * second case, so you can do nothing.
  * @module
  */
 
 import { Result, type AsyncResult } from "../../result.ts";
 import { TaggedError } from "../../tagged-error.ts";
 
-/** The user closed the menu without choosing. Usually there is nothing to tell them. */
+/** The user closed the share menu without choosing. Usually you show no message. */
 export class ShareCancelled
   extends /* @__PURE__ */ TaggedError("ShareCancelled")<{ cause: unknown }> {}
 
 /**
- * The browser cannot share this: it has no such menu, as on many computers, it does not take these files,
- * or it was not called from a click. Offer another way.
+ * The browser cannot share the content, so offer another way. Possible causes:
+ *
+ * - the browser has no share menu, as on many computers,
+ * - the browser does not accept the data or files,
+ * - no click started the call, or
+ * - the menu failed to open.
  */
 export class ShareUnavailable
   extends /* @__PURE__ */ TaggedError("ShareUnavailable")<{
@@ -23,20 +28,20 @@ export class ShareUnavailable
     cause?: unknown;
   }> {}
 
-/** At least one of them. */
+/** The content to share. Set at least one field. Without one, `share` fails with `ShareUnavailable`. */
 export interface Shared {
   readonly title?: string;
   readonly text?: string;
   readonly url?: string;
-  /** Images, PDF, text and a few more. What is accepted depends on the browser. */
+  /** Files such as images, PDF and text. Each browser accepts a different set of file types. */
   readonly files?: File[];
 }
 
 /**
- * Open the menu to share. It succeeds when the user chose an app, which does not mean that they sent it.
+ * Open the share menu. `share` succeeds when the user chose an app. It does not mean that the user sent the content.
  *
- * Call it from a click, with everything ready: if you fetch the file in between, some browsers no longer
- * count it as one.
+ * Call `share` from a click handler, with the content ready. If you fetch a file between the click and the call,
+ * some browsers no longer treat the call as part of the click.
  *
  * @example
  * ```ts
@@ -56,7 +61,7 @@ export function share(what: Shared): AsyncResult<void, ShareCancelled | ShareUna
     const { navigator } = globalThis as { navigator?: Partial<Navigator> };
     if (!navigator?.share)
       return ShareUnavailable.fail({ message: "This browser has no menu to share" });
-    // Browsers from before files could be shared do not have `canShare`, and would leave them out.
+    // Browsers without file sharing lack `canShare`, and would share without the files.
     if (navigator.canShare ? !navigator.canShare(what) : what.files) {
       return ShareUnavailable.fail({ message: "This browser cannot share this" });
     }

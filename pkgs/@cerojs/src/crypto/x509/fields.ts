@@ -56,7 +56,7 @@ function extension(entry: Element): Extension {
   return { oid: oid(id), critical, value: octets(rest.at(-1)!) };
 }
 
-/** Take a certificate apart with our own reader. */
+/** Split a certificate into its parts with the cerojs DER reader. */
 export function fromDer(root: Element): Fields {
   const [tbs, algorithm, bits] = sequence(root, 3) as [Element, Element, Element];
   const [id, parameters] = sequence(algorithm, 1, 2);

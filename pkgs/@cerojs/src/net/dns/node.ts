@@ -1,7 +1,7 @@
 /**
- * Ask for DNS records with `node:dns`, and the servers that the machine uses.
+ * Look up DNS records with `node:dns`, which uses the DNS servers of the machine by default.
  *
- * For names that only exist inside your network, which a server on the internet does not know.
+ * Use it for names that exist only inside your network, which a public DNS server does not know.
  * @module
  */
 
@@ -11,7 +11,7 @@ import { failed, notFound } from "./errors.ts";
 import type { DomainName } from "../host.ts";
 import type { DnsRecord, RecordOf, RecordType, Resolver } from "./index.ts";
 
-/** The part of `node:dns/promises` that is used, which its `Resolver` has too. */
+/** The part of `node:dns/promises` that the adapter uses. A `Resolver` of `node:dns` has it too. */
 export interface NodeDns {
   resolve(name: string, type: string): Promise<unknown>;
 }
@@ -20,7 +20,9 @@ const NOT_FOUND = new Set(["ENOTFOUND", "ENODATA"]);
 const TEMPORARY = new Set(["ETIMEOUT", "ESERVFAIL", "ECONNREFUSED"]);
 
 /**
- * Ask with `node:dns`, and the servers it is set to.
+ * A `Resolver` that uses the object you pass: `node:dns/promises` or one of its `Resolver` instances. The adapter
+ * adds no timeout or retry, so set them on a `new dns.Resolver()`. A `DnsError` is `temporary` for the codes
+ * `ETIMEOUT`, `ESERVFAIL` and `ECONNREFUSED`.
  *
  * ```ts
  * import dns from "node:dns/promises";
@@ -35,7 +37,7 @@ export function resolver(dns: NodeDns): Resolver {
       Result.try(
         async () => {
           const answer = await dns.resolve(name, type);
-          // There is only one SOA, and it comes without an array.
+          // A SOA answer is one object, not an array.
           return (Array.isArray(answer) ? answer : [answer]).map((value) =>
             read(type, value),
           ) as RecordOf<T>[];
@@ -59,7 +61,7 @@ export function resolver(dns: NodeDns): Resolver {
 
 const nameOf = (value: string): string => value.replace(/\.$/, "").toLowerCase() || ".";
 
-/** `node:dns` gives each byte of a text as a character, so UTF-8 has to be put back together. */
+/** `node:dns` gives each byte of a text as one character, so decode the bytes as UTF-8. */
 function textOf(value: string): string {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(

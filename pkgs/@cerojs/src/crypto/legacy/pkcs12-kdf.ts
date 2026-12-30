@@ -28,8 +28,9 @@ function encode(password: string | null): Uint8Array {
 
 /**
  * The key derivation of PKCS#12 (RFC 7292, appendix B), which neither Web Crypto nor `node:crypto` has. The
- * caller limits the iterations and the sizes. Clear the result when you are done with it. `native` chooses the
- * SHA it repeats, and is `false` by default.
+ * caller limits the iterations and the sizes. Clear the result after use. The boolean option `native` is
+ * `false` by default and uses the TypeScript SHA. With `true`, the derivation uses the SHA of `node:crypto`
+ * where that works.
  */
 export function deriveKey(
   password: string | null,

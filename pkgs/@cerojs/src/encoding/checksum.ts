@@ -1,12 +1,12 @@
 /**
- * Non-cryptographic checksums for catching accidental corruption, the kind that PNG, gzip and ZIP carry
- * inside.
+ * Non-cryptographic checksums and a hash, to detect accidental corruption of data.
  *
- * A file that was cut during an upload looks like any other until someone opens it, and a checksum tells
- * before. They also place a key: the same customer always lands in the same one of 16 shards.
+ * `crc32` computes the CRC-32 that PNG, gzip and ZIP files contain. A file that was truncated during an upload
+ * can look valid until someone opens it. A checksum detects the damage earlier. `fnv1a` also assigns keys to
+ * shards: one customer id always gives the same one of 16 shards.
  *
- * None of these resist tampering: anyone can change data and recompute one. Fingerprint content or
- * authenticate it with SHA-256 or a MAC instead, and use SHA-256 for a persisted id.
+ * None of these functions detects deliberate tampering, because anyone can change data and compute a new
+ * value. To authenticate content, use a MAC. To fingerprint content or to create a persisted id, use SHA-256.
  *
  * @example
  * ```ts
@@ -21,8 +21,8 @@
 import { encode as utf8 } from "./utf8.ts";
 
 /**
- * A slicing-by-16 CRC-32 table: 256 entries for one byte, times 16 for how many bytes a row of the fast
- * path folds in at once. Ported from Effect (`effect/encoding/Crc32`, MIT, Copyright (c) 2023 Effectful
+ * A slicing-by-16 CRC-32 table. It has 256 entries for each of the 16 bytes that one loop step of
+ * {@link update} processes. Ported from Effect (`effect/encoding/Crc32`, MIT, Copyright (c) 2023 Effectful
  * Technologies Inc., see NOTICE), which credits the technique to Stephan Brumme's `slicing-by-8/16`.
  */
 function makeTable(polynomial: number): Int32Array {
@@ -45,9 +45,8 @@ function makeTable(polynomial: number): Int32Array {
 const littleEndian = /* @__PURE__ */ (() => new Uint8Array(new Uint32Array([1]).buffer)[0] === 1)();
 
 /**
- * Update a running CRC with `bytes`, folding in 16 bytes (4 words) at a time where the host is
- * little-endian and the chunk is long enough to be worth aligning for. Ported from Effect alongside
- * {@link makeTable}.
+ * Update a running CRC with `bytes`. The main loop processes 16 bytes at a time. On little-endian hosts, a chunk
+ * of 64 bytes or more is read as 32-bit words. Ported from Effect alongside {@link makeTable}.
  */
 function update(table: Int32Array, previous: number, bytes: Uint8Array): number {
   let c = ~previous;
@@ -114,7 +113,7 @@ let crcCTable: Int32Array | undefined;
 /**
  * CRC-32 (ISO-HDLC), the variant in PNG, gzip and ZIP, as an unsigned 32-bit integer.
  *
- * @param previous - The result of a prior call, to continue the checksum over bytes split into pieces.
+ * @param previous - The return value of the previous `crc32` call, to checksum data in pieces. Default: 0.
  *
  * @example
  * ```ts
@@ -128,17 +127,22 @@ export const crc32 = (bytes: Uint8Array, previous = 0): number => {
   return update(crcTable, previous, bytes);
 };
 
-/** CRC-32C (Castagnoli), used by iSCSI, SCTP and some storage formats, as an unsigned 32-bit integer. */
+/**
+ * CRC-32C (Castagnoli), used by iSCSI, SCTP and some storage formats, as an unsigned 32-bit integer.
+ *
+ * @param previous - The return value of the previous `crc32c` call, to checksum data in pieces. Default: 0.
+ */
 export const crc32c = (bytes: Uint8Array, previous = 0): number => {
   crcCTable ??= makeTable(0x82f63b78);
   return update(crcCTable, previous, bytes);
 };
 
 /**
- * FNV-1a, 32-bit only: good for a shard or bucket number, not for a hash table that sees adversarial
- * input. A string hashes as UTF-8.
+ * The 32-bit FNV-1a hash. Use it to choose a shard or bucket. Do not use it for a hash table that receives
+ * input from an attacker. `fnv1a` hashes a string as its UTF-8 bytes.
  *
- * @param previous - The result of a prior call, to continue the hash over pieces.
+ * @param previous - The return value of the previous `fnv1a` call, to hash data in pieces. Default: the FNV
+ *   offset basis, `0x811c9dc5`.
  */
 export const fnv1a = (data: string | Uint8Array, previous = 0x811c9dc5): number => {
   const bytes = typeof data === "string" ? utf8(data) : data;

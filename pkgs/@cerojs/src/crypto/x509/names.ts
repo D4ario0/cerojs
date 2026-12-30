@@ -81,7 +81,7 @@ function address(element: Element, network: boolean): string {
   return result.ok ? result.value : malformed("Invalid IP address", element);
 }
 
-/** `network` is for name constraints, whose IP addresses have a mask. */
+/** Set `network` for name constraints, where an IP address has a mask. */
 export function generalName(element: Element, network = false): GeneralName {
   switch (element.tag) {
     case 0xa0: {

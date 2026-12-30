@@ -1,9 +1,11 @@
 /**
- * Ask for DNS records.
+ * Look up DNS records.
  *
- * To check that a customer owns a domain, to see where its mail goes, or to know the address behind a name
- * before you connect. A `Resolver` does the asking, and there is one for each way: `cerojs/net/dns/doh` goes
- * over HTTPS and runs anywhere, and `cerojs/net/dns/node` uses `node:dns`.
+ * Use it to check domain ownership, to find the mail servers of a domain, or to get the addresses of
+ * a name before you connect. A `Resolver` sends the queries:
+ *
+ * - `cerojs/net/dns/doh`: DNS over HTTPS, which runs anywhere with `fetch`.
+ * - `cerojs/net/dns/node`: uses `node:dns`.
  *
  * @example
  * ```ts
@@ -27,8 +29,8 @@ import { notFound, type DnsError, type DnsNotFound } from "./errors.ts";
 export { DnsError, DnsNotFound } from "./errors.ts";
 
 /**
- * A record. Names in it are lowercase, without a dot at the end. They are plain text, since DNS allows
- * names that are not host names. `"."` is the root: as the `exchange` of an `MX`, the domain takes no mail.
+ * A DNS record. Names in a record are lowercase, without a final dot. They are plain strings, because DNS allows
+ * names that are not host names. `"."` is the root. An `MX` record with `exchange: "."` means the domain accepts no mail.
  */
 export type DnsRecord =
   | { readonly type: "A"; readonly address: Address }
@@ -46,7 +48,7 @@ export type DnsRecord =
   | {
       readonly type: "SOA";
       readonly primary: string;
-      /** The mail address of who runs it, with a dot instead of the `@`. */
+      /** The email address of the zone administrator, with a dot instead of the `@`. */
       readonly admin: string;
       readonly serial: number;
       readonly refresh: number;
@@ -61,16 +63,21 @@ export type DnsRecord =
       readonly port: number;
       readonly target: string;
     }
-  /** `chunks.join("")` is the whole text, as SPF and DKIM read it. */
+  /** `chunks.join("")` gives the whole text, which is how SPF and DKIM read it. */
   | { readonly type: "TXT"; readonly chunks: readonly string[] };
 
-/** The types of record that can be asked for. */
+/** The record types that you can query. */
 export type RecordType = DnsRecord["type"];
 
-/** The record of one type: `RecordOf<"MX">`. */
+/** The record of one type, for example `RecordOf<"MX">`. */
 export type RecordOf<T extends RecordType> = Extract<DnsRecord, { readonly type: T }>;
 
-/** Something that answers DNS queries. A success has at least one record. */
+/**
+ * An object that answers DNS queries. A success has at least one record.
+ *
+ * `DnsNotFound` means that the name does not exist, or has no record of that type. `DnsError` means that there was
+ * no usable answer, and its `temporary` field says whether a new query can help.
+ */
 export interface Resolver {
   resolve<T extends RecordType>(
     name: DomainName,
@@ -78,15 +85,17 @@ export interface Resolver {
   ): AsyncResult<RecordOf<T>[], DnsNotFound | DnsError>;
 }
 
-/** Which addresses to look for. */
+/** The options of `lookup`. */
 export interface LookupOptions {
-  /** Only addresses of this version. */
+  /** Return only addresses of this IP version. Default: both. */
   readonly family?: 4 | 6;
 }
 
 /**
- * The addresses of a name, IPv4 first. If either version cannot be asked for, it fails, instead of giving
- * you half of them.
+ * The addresses of a name, IPv4 first. If a query for either version fails with `DnsError`, `lookup` fails and
+ * returns no partial list. A version without records is not a failure.
+ *
+ * With no address at all, the error is `DnsNotFound`. Its `type` is `"AAAA"` if `family` is 6, and `"A"` otherwise.
  */
 export function lookup(
   dns: Resolver,
@@ -110,7 +119,10 @@ export function lookup(
   });
 }
 
-/** The names of an address, from its `PTR` records. Whoever has the address writes them, so they prove nothing. */
+/**
+ * The names of an address, from its `PTR` records. The owner of the address writes these records, so they prove
+ * nothing. An address without `PTR` records is a `DnsNotFound`.
+ */
 export const reverse = (
   dns: Resolver,
   address: Address,

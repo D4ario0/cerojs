@@ -11,7 +11,7 @@ An order that does not exist and a variable that is `undefined` are different pr
 | Input is wrong, or a service did not answer | `Result` with a `TaggedError` | Has to handle it, or it does not compile |
 | The code is wrong | `Panic` | Does not see it in the types |
 
-`Panic` is for your code. Functions of cerojs do not throw: what can go wrong is in the type of the `Result`, also an argument that makes no sense. Three things are left out, because they have no `Result` to give:
+`Panic` is for your code. Functions of cerojs do not throw: what can go wrong is in the type of the `Result`, also an argument that makes no sense. Three things still throw, because they have no `Result` to give:
 
 - `getOrThrow`, which is there to throw.
 - What your own callbacks throw, such as the function of a `map`. That is your bug, and it reaches you as it is.
@@ -106,7 +106,7 @@ UpgradeNeeded.fail({ tier: "Free", limit: 1 }); // Result.Error<UpgradeNeeded>: 
 
 `fail` is short for `Result.error(UpgradeNeeded.make({ ... }))`. Which one you need depends on how you leave the function:
 
-- **`yield*` opens a result.** A success gives you its value and the function goes on. A failure ends the function. An error from `make` has no value to give, so it always ends it.
+- **`yield*` opens a result.** A success gives you its value and the function goes on. A failure ends the function. An error from `make` has no value to give, so it always ends the function.
 - **`return` ends the function with what you give it.** So in a plain function that has to be a result already, which is what `fail` makes.
 
 | You are in | Write |
@@ -118,7 +118,7 @@ UpgradeNeeded.fail({ tier: "Free", limit: 1 }); // Result.Error<UpgradeNeeded>: 
 
 In a generator, `yield*` is what stops the function. The `return` before it is for TypeScript, which then knows that the code below does not run: after `if (!user) return yield* ...`, `user` is no longer `undefined`.
 
-Do not forget the `yield*`. What a generator returns is its success, so an error returned alone ends up as the value:
+Do not forget the `yield*`. What a generator returns is its success, so an error that you return alone becomes the value:
 
 ```ts
 const invite = Result.fn("invite")(function* (tier: Tier, members: number) {
@@ -156,7 +156,7 @@ Keep it around the call that throws. An exception anywhere else is a bug, and sh
 
 `match` takes `Ok` and the tag of each failure. The list comes from the code, since [the errors track themselves](/cerojs/docs/result#the-errors-track-themselves). When someone adds a failure later, every `match` without it stops compiling.
 
-`Unknown` takes the failures you did not name. That also turns off the check, so a failure you add later ends there in silence. Use it when the rest really end the same way, such as a 502 for anything that went wrong in another service.
+`Unknown` takes the failures you did not name. That also turns off the check, so a failure you add later ends there in silence. Use it when the other failures really end the same way, such as a 502 for anything that went wrong in another service.
 
 ## Run several at once
 

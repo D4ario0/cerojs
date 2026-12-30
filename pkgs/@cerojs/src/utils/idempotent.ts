@@ -1,23 +1,25 @@
 /**
- * Derive an idempotency key from the parts of an operation, so that a retry gets the same key as the first try.
+ * Derive an idempotency key from the parts of an operation, so that a retry gets the same key as the first attempt.
  *
- * A client that retries a payment, or a worker that runs a job twice, must end up with one effect. The
- * storage that stops the second run needs a key that is the same both times. `key` makes that key from a seed:
- * the user id, the method and path, the body, whatever identifies the operation. The seed is written as JSON
- * with sorted keys, so the same values give the same key in any order of fields, then hashed with SHA-256.
+ * A client that retries a payment, or a worker that runs a job twice, must cause only one effect. The storage that
+ * stops the second run needs the same key both times. `Idempotent.key` makes the key from a seed: data that
+ * identifies the operation, such as user id, method, path and body. `key` writes the seed as JSON with sorted
+ * object keys, then hashes the JSON with SHA-256. So the field order does not change the key.
  *
- * The seed decides everything. Leave out anything that changes between attempts: timestamps, request ids,
- * nonces, retry counters. Put them in, and every retry gets a new key and the operation runs again. Leave out
- * what tells two operations apart, and they collapse into one: two identical orders from the same user become a
- * single order. `key` does not choose the fields. You do.
+ * You choose the fields of the seed, and the fields decide the key:
  *
- * A key on its own does nothing. Store it with an insert-if-absent that is atomic, such as a unique index or a
- * Durable Object, and reject the second run when the insert fails.
+ * - Leave out values that change between attempts, such as timestamps, request ids, nonces and retry counters.
+ *   With such a value in the seed, each retry gets a new key and the operation runs again.
+ * - Include the values that distinguish two operations. Without them, two separate orders with the same content
+ *   from one user get one key, and only one order happens.
  *
- * Values that JSON would lose are refused, since two different ones would get the same key. A `Map`, a `FormData`
- * and an instance of a class become `{}` or lose their private fields, and `NaN` becomes `null`. Those, and what
- * has no JSON form, are an `IdempotentError`. A `Date` and a `URL` are written as text. `undefined` fields are
- * dropped, as in `JSON.stringify`.
+ * A key alone does not prevent a second run. Store the key with an atomic insert-if-absent, such as a unique index
+ * or a Durable Object. When the insert fails, reject the second run.
+ *
+ * `key` refuses values that JSON would lose, because two different seeds could then get the same key. For example,
+ * JSON writes a `Map` as `{}` and `NaN` as `null`. A `Map`, `NaN` or a class instance without `toJSON` is an
+ * `IdempotentError`. A value without a JSON form is also an `IdempotentError`. `key` writes a `Date` and a `URL` as
+ * text. It drops `undefined` object fields, as `JSON.stringify` does.
  *
  * @example
  * ```ts
@@ -36,7 +38,7 @@
 import { Result, type AsyncResult } from "../result.ts";
 import { TaggedError } from "../tagged-error.ts";
 
-/** The seed has a value that JSON would lose or cannot write, or the platform has no Web Crypto. */
+/** The seed has a value that JSON would lose or cannot write, or Web Crypto failed or is missing. */
 export class IdempotentError
   extends /* @__PURE__ */ TaggedError("IdempotentError")<{
     cause?: unknown;
@@ -78,7 +80,24 @@ function canonical(seed: unknown): Result<string, IdempotentError> {
     : Result.ok(written.value);
 }
 
-/** The key for a seed: SHA-256 of its JSON with sorted keys, in hex, 64 characters. */
+/**
+ * The key for a seed: SHA-256 of the JSON of the seed with sorted object keys, as 64 hex characters. Store the key
+ * with the operation, so that a retry finds the first attempt.
+ *
+ * `key` fails with an `IdempotentError` for a seed that JSON would lose or cannot write. Examples are `NaN`, an
+ * invalid date, a `BigInt`, a `Map`, a cycle and an `undefined` seed. `key` ignores `undefined` fields and symbol
+ * keys. The order of array items changes the key.
+ *
+ * Put in the seed only the values that identify the operation. A timestamp gives every retry a new key. SHA-256
+ * does not hide a seed that is easy to guess, such as a phone number.
+ *
+ * @example
+ * ```ts
+ * import { Idempotent } from "cerojs/utils";
+ *
+ * const key = await Idempotent.key({ userId: 7, order: ["book", "pen"] }); // Result<string, IdempotentError>
+ * ```
+ */
 export const key = (seed: unknown): AsyncResult<string, IdempotentError> =>
   Result.gen(async function* () {
     const text = yield* canonical(seed);

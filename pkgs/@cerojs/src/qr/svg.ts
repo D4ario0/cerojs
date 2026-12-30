@@ -6,22 +6,22 @@ import { Result } from "../result.ts";
 /** The shape of a dot or a corner. */
 export type Shape = "square" | "round";
 
-/** How to draw the three large squares. */
+/** The style of the three large corner squares. */
 export interface CornerStyle {
   /** `"square"` by default. */
   readonly shape?: Shape;
-  /** Any CSS color. That of the code by default. */
+  /** Any CSS color. By default, the `color` of the code. */
   readonly color?: string;
 }
 
-/** By default the margin is 4 modules and the scale 4 pixels. */
+/** The options of `svg`. The default margin is 4 modules, and the default scale is 4 pixels per module. */
 export interface SvgOptions extends SvgBase {
   /**
-   * The modules outside the corners. `"square"` by default. Round ones are harder to scan when small, so give
-   * the code a `recovery` of `"Q"` or `"H"`.
+   * The shape of the modules outside the corner squares, `"square"` by default. Small round modules are harder to
+   * scan, so encode with a `recovery` of `"Q"` or `"H"`.
    */
   readonly dots?: Shape;
-  /** The three large squares: all of them, and what is different in one. */
+  /** The style of all three corner squares. `topLeft`, `topRight` and `bottomLeft` override it for one square. */
   readonly corners?: CornerStyle & {
     readonly topLeft?: CornerStyle;
     readonly topRight?: CornerStyle;
@@ -50,7 +50,7 @@ function draw(drawing: Drawing, options: SvgOptions): string {
     );
   }
   const round = dots === "round";
-  // Corners without a style of their own stay with the other modules, which takes less text.
+  // Unstyled square corners stay in the module path, which makes shorter output.
   const finders = corners || round ? drawing.finders : [];
   const { side, margin, rects } = layout(drawing, options.margin, (x, y) =>
     finders.some((f) => x >= f.x && x < f.x + 7 && y >= f.y && y < f.y + 7),
@@ -69,7 +69,7 @@ function draw(drawing: Drawing, options: SvgOptions): string {
     if (style.shape === "round") sharp = false;
     const part = style.shape === "round" ? circle : square;
     const [left, top] = [x + margin, y + margin];
-    // A ring around a center. What is inside two of them is empty.
+    // A ring around a center. With `evenodd`, the area between the two is empty.
     const d = part(left, top, 7) + part(left + 1, top + 1, 5) + part(left + 2, top + 2, 3);
     return `<path${attributes({ d, fill: style.color, "fill-rule": "evenodd" })}/>`;
   });
@@ -84,9 +84,9 @@ function draw(drawing: Drawing, options: SvgOptions): string {
 }
 
 /**
- * Draw an SVG image, as text. What you pass is escaped, so it can go into a page as it is.
+ * Draw an SVG image, as text. `svg` escapes your option values, so you can insert the output into a page as it is.
  *
- * It gives an `InvalidDrawing` for options that it cannot draw.
+ * Options that `svg` cannot draw give an `InvalidDrawing`.
  *
  * @example
  * ```ts

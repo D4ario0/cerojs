@@ -8,8 +8,8 @@
 /** GF(256) arithmetic and Reed-Solomon parity with QR's polynomial 0x11d. @module */
 
 /**
- * GF(2^8) exp/log tables with the QR primitive polynomial 0x11d. EXP is
- * doubled so products of two logs index it without a mod. The PURE-annotated initializer lets bundlers drop it for consumers that
+ * GF(2^8) exp/log tables with the QR primitive polynomial 0x11d. EXP has
+ * double length so products of two logs index it without a mod. The PURE-annotated initializer lets bundlers drop it for consumers that
  * only import the spec tables above.
  */
 const GF256: { exp: Uint8Array; log: Uint8Array } = /* @__PURE__ */ (() => {

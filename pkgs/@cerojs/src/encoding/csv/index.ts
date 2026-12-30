@@ -1,14 +1,14 @@
 /**
  * Read and write CSV as typed objects.
  *
- * It starts with `line.split(",")`, and works until a customer is called `Lee, Jo`. Then someone moves a
- * column in Excel, and `row[3]` is another field, without an error.
+ * Code that calls `line.split(",")` works until a customer has the name `Lee, Jo`. Code that reads `row[3]` then
+ * gets another field, without an error, when someone moves a column in Excel.
  *
- * Here you name the columns once, and work with `row.total`. They are found by their header, so their order in
- * the file does not matter, and a file that lacks one is a `CsvError`. Both directions work on a whole text,
- * or on a stream for files of any size.
+ * With `Csv.table`, you name the columns once and use names such as `row.total`. Reading finds each column by its
+ * header, so the column order in the file does not matter. A file without a required column is a `CsvError`. You
+ * can read and write a whole text, or a stream for files of any size.
  *
- * Every cell is text, so `001` stays `001`. Check and convert cells with `Schema`.
+ * Every cell is text, so `001` stays `001`. To validate and convert cells, use `Schema`.
  *
  * @example
  * ```ts
@@ -37,15 +37,21 @@ import { CsvError, Parser, type Row } from "./parser.ts";
 
 export { CsvError };
 
-/** A column that a file may not have. */
+/** A column that a file can omit. Create one with {@link optional}. */
 export interface OptionalColumn {
   readonly "~optional": string;
 }
 
-/** Mark a column that a file may not have. Its value is `undefined` then, and an empty cell when written. */
+/**
+ * Mark a column that a file can omit. When the file has no such column, its value is `undefined`. When the file
+ * has the column with an empty cell, the value is `""`. Writing an `undefined` value gives an empty cell.
+ */
 export const optional = (header: string): OptionalColumn => ({ "~optional": header });
 
-/** The columns in order: their headers, or an object from the name in code to the header in the file. */
+/**
+ * The columns, in order. Either an array of headers, or an object that maps each property name to a header or to
+ * an {@link optional} column.
+ */
 export type Columns = readonly string[] | { readonly [name: string]: string | OptionalColumn };
 
 type Flat<T> = { [K in keyof T]: T[K] } & {};
@@ -61,49 +67,66 @@ type RowOf<C extends Columns> = C extends readonly string[]
 /** The row type of a table. */
 export type Infer<T> = T extends Table<infer Value> ? Value : never;
 
-/** How the text is laid out. */
+/** The layout of CSV text. */
 export interface Format {
-  /** What separates cells. Default: `","`. Excel uses `";"` where the decimal separator is a comma. */
+  /** The character between cells. Default: `","`. Excel uses `";"` where the decimal separator is a comma. */
   readonly delimiter?: string;
 }
 
-/** How to read a file, and when to give up on it. */
+/** Options for reading CSV text. */
 export interface ReadFormat extends Format {
-  /** Longest accepted row, in UTF-16 code units, against a quote that is never closed. Default: 1 Mi. */
+  /**
+   * The longest accepted row, in UTF-16 code units. The limit stops a quote that never closes from using all
+   * memory. Default: 1,048,576.
+   */
   readonly maxRow?: number;
 }
 
-/** How to write a file, for people or for programs. */
+/** Options for writing CSV text. */
 export interface WriteFormat extends Format {
   /**
-   * For files that people open in Excel or a similar program. It starts the file with a byte order mark,
-   * without which Excel garbles accents, and puts a `'` before text that would run as a formula, which
-   * matters when the text comes from users. Default: `false`.
+   * Set `true` for files that people open in Excel or a similar program. `false`, the default, adds neither of
+   * these:
+   *
+   * - A byte order mark at the start of the file. Without the mark, Excel garbles accented letters.
+   * - A `'` before a cell that would run as a formula. This protects you when cells contain user input. The
+   *   header row does not get the `'`.
+   *
+   * Reading removes the byte order mark, but not the `'`.
    */
   readonly excel?: boolean;
 }
 
-/** How to read and write a table. */
+/** Options for {@link table}, for both reading and writing. */
 export interface TableOptions extends ReadFormat, WriteFormat {
   /**
-   * Whether the first row names the columns. Default: `true`. Without it, cells are taken by position, in
-   * the order of the definition, and every row needs all of them.
+   * Whether the first row contains the column headers. Default: `true`. With `false`, writing adds no header row.
+   * Reading then takes cells by position, in the order of the definition. Every row must have one cell for each
+   * column, including optional columns.
    */
   readonly header?: boolean;
 }
 
-/** A CSV layout described with {@link table}. */
+/** A CSV layout that {@link table} creates. */
 export interface Table<Value> {
-  /** Write rows as text, with the header. A cell that is not text is a `NotWritable`. */
+  /**
+   * Write rows as text, with a header row unless the option `header` is `false`. A cell that is not a string gives
+   * a `NotWritable`.
+   */
   encode(rows: Iterable<Value>): Result<string, NotWritable>;
   /**
-   * Read a whole text. Columns are found by their header, in any order, and others are ignored.
+   * Read a whole text. By default, the header row gives the position of each column, in any order. `decode`
+   * ignores columns that the definition does not have.
    *
-   * @returns `CsvError` for malformed text, a missing or repeated column, or a row of another length.
+   * @returns A `CsvError` for one of these:
+   *   - malformed text
+   *   - an empty text, when the table expects a header row
+   *   - a missing or repeated column
+   *   - a row with a different number of cells than the header row
    */
   decode(text: string): Result<Value[], CsvError>;
   /**
-   * Write rows as they come, as bytes for a response or upload.
+   * Write each row as it arrives, as bytes for a response or an upload.
    *
    * @example
    * ```ts
@@ -115,6 +138,9 @@ export interface Table<Value> {
   ): Stream<Uint8Array<ArrayBuffer>, SourceError<S> | NotWritable>;
   /**
    * Read bytes as they arrive, such as `request.body`, without holding the file in memory.
+   *
+   * The stream can fail after it delivers rows, with a `CsvError` for a bad line or a `Utf8Error` for bytes that
+   * are not UTF-8. To accept all rows or none, do not commit until the stream ends without an error.
    *
    * @example
    * ```ts
@@ -134,10 +160,16 @@ const MAX_ROW = 1024 * 1024;
 /**
  * Name the columns of a CSV file, in order.
  *
- * It always gives a table. If two columns have the same header, there is none, one is named with a number, whose
- * place JavaScript would change, or the delimiter is not one character, then reading and writing with it fail.
+ * `table` always returns a `Table`, even for an invalid definition. Reading with an invalid table gives a
+ * `CsvError`, and writing gives a `NotWritable`. A definition or option is invalid when:
  *
- * @param columns - An array when the headers are good names in code, or an object from name to header.
+ * - two columns have equal headers
+ * - there is no column
+ * - a property name is only digits, because JavaScript would move that property to the front
+ * - the `delimiter` is not one character, or is a quote or a line break
+ *
+ * @param columns - An array of headers, when the headers also work as property names. Otherwise an object that
+ *   maps each property name to a header.
  *
  * @example
  * ```ts
@@ -166,7 +198,7 @@ export function table<const C extends Columns>(
           : { name, header: column["~optional"], optional: true },
       );
   const headers = all.map((column) => column.header);
-  /** Throws if the definition is wrong. Everything that a table does starts with it. */
+  /** Throw if the definition is invalid. Every method of the table calls `check` first. */
   const check = () => {
     // JavaScript moves such keys to the front, which would change the order of the columns.
     const moved = Array.isArray(columns) ? undefined : all.find(({ name }) => /^\d+$/.test(name));
@@ -185,7 +217,7 @@ export function table<const C extends Columns>(
     return parserOf(options);
   };
 
-  /** Turns the rows of one file into values. */
+  /** Turn the rows of one file into values. */
   const reader = () => {
     let positions: number[] | undefined = hasHeader ? undefined : all.map((_, index) => index);
     let width = all.length;
@@ -270,8 +302,14 @@ export function table<const C extends Columns>(
 }
 
 /**
- * Read text into rows of cells, header included, when you do not know the columns in advance. Rows can
- * have different lengths. Empty lines are skipped.
+ * Read text into rows of cells, including the header row, when you do not know the columns in advance. Rows can
+ * have different lengths. `parse` skips empty lines.
+ *
+ * `parse` fails with a `CsvError` for one of these:
+ *
+ * - a quote in a wrong place, or a quoted cell that does not close
+ * - a row longer than `maxRow`
+ * - an invalid `delimiter`
  */
 export const parse = (text: string, format: ReadFormat = {}): Result<string[][], CsvError> =>
   attempt(() => {
@@ -279,7 +317,9 @@ export const parse = (text: string, format: ReadFormat = {}): Result<string[][],
     return [...parser.push(text), ...parser.finish()].map((row) => row.cells);
   });
 
-/** Write rows of cells, when you do not know the columns in advance. */
+/**
+ * Write rows of cells, when you do not know the columns in advance. An invalid `delimiter` gives a `NotWritable`.
+ */
 export const stringify = (
   rows: Iterable<readonly string[]>,
   format: WriteFormat = {},
@@ -299,7 +339,7 @@ interface Column {
   readonly optional: boolean;
 }
 
-/** Where each column is in a file with this header. A missing optional one is at -1. */
+/** The position of each column in the header row. A missing optional column has position -1. */
 function locate(columns: readonly Column[], header: readonly string[], line: number): number[] {
   const found = header.map((cell) => cell.trim());
   const fail = (message: string): never => {
@@ -349,11 +389,11 @@ function writer(format: WriteFormat) {
   };
 }
 
-/** A stream that starts the generator again each time it is read. */
+/** A stream that calls `open` for a new generator each time you read the stream. */
 const generate = (open: () => AsyncGenerator<unknown>): Stream<any, any> =>
   Stream.from({ [Symbol.asyncIterator]: open });
 
-/** A `CsvError` as it is, and anything else as the cause of one. */
+/** Return a `CsvError` unchanged. Wrap any other value as the `cause` of a new `CsvError`. */
 const asCsvError = (cause: unknown): CsvError =>
   CsvError.is(cause)
     ? cause

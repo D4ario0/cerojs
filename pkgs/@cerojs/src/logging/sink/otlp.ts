@@ -1,8 +1,8 @@
 /**
- * Your logs in any service that takes OpenTelemetry.
+ * Send your logs to any service that accepts OpenTelemetry logs.
  *
- * Grafana Cloud, Honeycomb, CloudWatch and many others take the same format, so changing service is changing a
- * URL. It only needs `fetch`, with no SDK.
+ * Grafana Cloud, Honeycomb, CloudWatch and many other services accept this format, so to change service you
+ * change the URL and `headers`. The sink needs only `fetch`, and no SDK.
  * @module
  */
 
@@ -17,40 +17,46 @@ const SEVERITY = { trace: 1, debug: 5, info: 9, warn: 13, error: 17, fatal: 21 }
 const TIMEOUT_MS = 20_000;
 const RETRY: Retry = { times: 3, baseMs: 500, maxMs: 5_000 };
 
-/** Where to send the logs, and as whom. */
+/** The options of the OTLP `sink`. */
 export interface OtlpOptions {
-  /** The full address, which usually ends in `/v1/logs`. */
+  /** The full URL of the logs endpoint, which usually ends in `/v1/logs`. */
   readonly url: string;
-  /** Such as the API key of the service that receives the logs. */
+  /** Extra request headers, such as the API key of the log service. */
   readonly headers?: Readonly<Record<string, string>>;
   /** The name of your app, sent as `service.name`. */
   readonly service: string;
-  /** More about where the logs come from, such as `{ "deployment.environment.name": "production" }`. */
+  /** More resource attributes about the source, such as `{ "deployment.environment.name": "production" }`. */
   readonly resource?: Fields;
-  /** The lowest level this sink gets. */
+  /** The lowest level that this sink receives. Default: all levels. */
   readonly level?: Level;
   /**
-   * The span a record belongs to, read as it is written. With the OpenTelemetry API:
+   * Returns the span of the current record. The sink calls it when it receives each record. With the OpenTelemetry API:
    * `() => trace.getActiveSpan()?.spanContext()`.
    */
   readonly span?: () =>
     | { readonly traceId: string; readonly spanId: string; readonly traceFlags?: number }
     | undefined;
-  /** What to send with, such as a service binding: `(url, init) => env.COLLECTOR.fetch(url, init)`. Default: the global `fetch`. */
+  /** The function that sends the request, such as a service binding: `(url, init) => env.COLLECTOR.fetch(url, init)`. Default: the global `fetch`. */
   readonly fetch?: HttpOptions["fetch"];
   /**
-   * What to do when the collector does not take them. Default: `{ times: 3, baseMs: 500, maxMs: 5_000 }`.
-   * If it did take them and only its answer was lost, they arrive twice. `{ times: 0 }` loses them instead.
+   * How to retry when the collector does not respond or answers 408, 429, 500, 502, 503 or 504. Default:
+   * `{ times: 3, baseMs: 500, maxMs: 5_000 }`.
+   *
+   * If the collector stored the records and only its response was lost, a retry stores them twice. With
+   * `{ times: 0 }`, you lose the records of a failed request instead.
    */
   readonly retry?: Retry;
 }
 
 /**
- * Send records to anything that takes OpenTelemetry logs, as OTLP over HTTP in JSON. An error in a field
- * becomes the `exception.*` attributes, with its causes in the stack trace.
+ * Send records as OpenTelemetry logs, with OTLP over HTTP in JSON. The first error among the fields becomes the
+ * `exception.*` attributes, with its causes in the stack trace.
  *
- * Those logged without an `await` in between go in one request. All its tries together have 20 seconds.
- * No request waits for the logs of another, so give the logger `waitUntil` to finish sending after the response.
+ * Records that you log before the next microtask go in one request. All tries of one request together have 20
+ * seconds. No request waits for later records, so give the logger `waitUntil` to finish sending after the response.
+ *
+ * A collector can fail to respond, refuse the request or reject some records. None of these breaks your code. The
+ * logger reports the failure to `console.error`, and you lose the affected records.
  *
  * ```ts
  * import { sink as otlp } from "cerojs/logging/sink/otlp";
@@ -143,7 +149,7 @@ function anyValue(value: unknown): object {
   return {};
 }
 
-/** A collector can answer 200 and still drop some records. */
+/** A collector can answer 200 and still reject some records. */
 function rejection(text: string): string | undefined {
   try {
     const { rejectedLogRecords, errorMessage } = JSON.parse(text).partialSuccess;

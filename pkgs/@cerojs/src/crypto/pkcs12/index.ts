@@ -1,10 +1,11 @@
 /**
- * Open `.p12` and `.pfx` files, which hold a private key and its certificates behind a password.
+ * Open `.p12` and `.pfx` files, which hold a private key and its certificates, protected by a password.
  *
- * It is what a certificate authority gives you to sign documents with, and Web Crypto cannot open one. This
- * reads what current programs write, with AES, and old files with 3DES or RC2, which are here only to decrypt.
+ * A certificate authority gives you such a file to sign documents with, and Web Crypto cannot open it. `Pkcs12`
+ * reads files that current programs write, encrypted with AES. It also reads old files that use 3DES or RC2,
+ * which cerojs implements only to decrypt.
  *
- * How much work a file can ask for is limited, so you can open those that users upload.
+ * `Pkcs12.parse` limits how much work a file can require, so you can open files that users upload.
  *
  * @example
  * ```ts
@@ -14,8 +15,8 @@
  * const { keys, certificates } = yield* Pkcs12.parse(file, password); // WrongPassword, InvalidPkcs12, UnsupportedAlgorithm
  *
  * const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
- * const key = yield* KeyFormat.decode(keys[0].pkcs8, "pkcs8", { algorithm, usages: ["sign"] });
- * keys[0].pkcs8.fill(0);
+ * const key = yield* KeyFormat.decode(keys[0]!.pkcs8, "pkcs8", { algorithm, usages: ["sign"] });
+ * keys[0]!.pkcs8.fill(0);
  * yield* Signature.sign(document, key);
  * ```
  * @module

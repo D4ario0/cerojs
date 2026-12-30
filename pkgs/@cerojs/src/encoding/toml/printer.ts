@@ -52,7 +52,7 @@ function writeNumber(value: number): string {
     : text;
 }
 
-/** Apply `toJSON`, except to dates, which TOML has. */
+/** Apply `toJSON`, except to a `Date`, because TOML has a date type. */
 const prepare = (value: unknown, key: string): unknown => {
   if (value instanceof Date || typeof value !== "object" || value === null) return value;
   const { toJSON } = value as { toJSON?: unknown };
@@ -87,7 +87,7 @@ function writeInline(raw: unknown, path: Path, parents: readonly unknown[]): str
   );
 }
 
-/** Write a table: its own values first, since after a header they would belong to that one. */
+/** Write a table, plain values first. A value after a nested table header would belong to the nested table. */
 function writeTable(
   table: Table,
   path: Path,

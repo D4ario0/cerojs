@@ -21,7 +21,7 @@ import { messageOf } from "../not-writable.ts";
 import { ZipError } from "./error.ts";
 import type { ZipFile } from "./types.ts";
 
-/** Well under a Worker's 128 MB memory, leaving room for the rest of the request. */
+/** Far below the 128 MB memory of a Worker, so the rest of the request has room. */
 const DEFAULT_MAX_SIZE = 32 * 1024 * 1024;
 
 function fail(message: string, path?: string): never {
@@ -48,9 +48,9 @@ interface Parsed {
 }
 
 /**
- * Find the end of central directory record from the end of the archive, then the ZIP64 one before it
- * when the counts overflowed, and return where the central directory starts, its size, and the entry
- * count. Trusted: nothing here reads past the central directory.
+ * Find the end of central directory record, searching from the end of the archive. When a count or offset
+ * overflowed, also read the ZIP64 record before it. Return the offset and size of the central directory, and the
+ * entry count. This function does not validate these three values. `parseEntry` checks each record.
  */
 function findCentralDirectory(archive: Uint8Array): {
   readonly offset: number;
@@ -196,7 +196,7 @@ function parse(archive: Uint8Array, maxSize: number): ZipFile[] {
   }));
 }
 
-/** The bytes one archive may still unpack, shared by all its entries. */
+/** The number of bytes that one archive can still unpack. All entries share the budget. */
 interface Budget {
   readonly maxSize: number;
   left: number;
@@ -208,8 +208,8 @@ function unpack(
   budget: Budget,
 ): AsyncResult<Uint8Array<ArrayBuffer>, ZipError> {
   return Result.fromAsync(async () => {
-    // Taken before the first await, so entries read at the same time cannot spend the same bytes. The
-    // declared size is safe to count: unpacking stops past it. Negated, so a corrupt NaN size fails too.
+    // Subtract before the first await, so concurrent `bytes()` calls cannot spend the same budget. The
+    // declared size is safe to count, because unpacking stops at that size. The negation also rejects NaN.
     if (!(entry.size <= budget.left)) {
       return ZipError.fail({
         message: `Zip.read: ${entry.path} takes the archive past its ${budget.maxSize} byte limit (maxSize)`,
@@ -255,12 +255,27 @@ function unpack(
 }
 
 /**
- * Read an archive from the end of central directory record, not while it arrives: local headers are
- * checked against it, but nothing is unpacked here. Encrypted entries, an unsupported method, a bad
- * path, overlapping entries and a truncated archive are all a `ZipError`. Directory entries are skipped.
+ * Read the list of files in an archive from its central directory. `read` checks the local headers against the
+ * central directory, but unpacks no data. It skips directory entries. It reads names as UTF-8, so non-ASCII names
+ * in another encoding contain U+FFFD.
  *
- * @param maxSize - How many bytes the whole archive may unpack to, 32 MB by default. Every `bytes()`
- *   call counts, also a second one for the same file. A call that would go past it is a `ZipError`.
+ * `read` fails with a `ZipError` for one of these:
+ *
+ * - a truncated or malformed archive
+ * - an encrypted entry or an unsupported compression method
+ * - an invalid or repeated path
+ * - entries that overlap
+ *
+ * @param options - `maxSize` is the total number of bytes that the archive can unpack to. Default: 33,554,432
+ *   (32 MiB). Each `bytes()` call counts, also a second call for one file. A call that would pass the limit gives
+ *   a `ZipError`.
+ *
+ * @example
+ * ```ts
+ * for (const file of yield* Zip.read(upload, { maxSize: 5_000_000 })) {
+ *   if (file.path.endsWith(".xml")) invoices.push(yield* file.bytes());
+ * }
+ * ```
  */
 export function read(
   archive: Uint8Array,

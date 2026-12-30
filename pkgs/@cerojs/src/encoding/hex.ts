@@ -1,9 +1,9 @@
 /**
- * Bytes to hexadecimal text and back.
+ * Convert bytes to hexadecimal text and back.
  *
- * It is how digests, signatures and ids are usually shown. What most projects write by hand, `parseInt(pair,
- * 16)`, reads `"0g"` as 0 and goes on. Here an odd length or a character that is not hexadecimal is a
- * `HexError`.
+ * Digests, signatures and ids often use hexadecimal. A common handwritten decoder calls `parseInt(pair, 16)`,
+ * which reads `"0g"` as 0 without an error. `decode` returns a `HexError` for an odd length or a character that
+ * is not hexadecimal.
  *
  * @example
  * ```ts

@@ -4,12 +4,15 @@ import { TaggedError } from "../../tagged-error.ts";
 export class CsvError
   extends /* @__PURE__ */ TaggedError("CsvError")<{
     message: string;
-    /** Line of the file where the row starts, from 1. 0 when the columns or the options are wrong. */
+    /**
+     * The line of the file where the bad row starts, counted from 1. 0 when the table definition or an option is
+     * invalid, or for an unexpected failure.
+     */
     line: number;
     cause?: unknown;
   }> {}
 
-/** A row, and the line of the file it starts at. */
+/** A row, and the line of the file where the row starts. */
 export interface Row {
   readonly cells: string[];
   readonly line: number;
@@ -20,8 +23,8 @@ const LF = 10;
 const CR = 13;
 
 /**
- * Splits CSV text into rows. The text can arrive in pieces cut anywhere. Read all of `push` before the
- * next one. Both `push` and `finish` throw a `CsvError`, after yielding the rows before the problem.
+ * Split CSV text into rows. The text can arrive in pieces that split at any character. Consume all rows from one
+ * `push` call before the next call. `push` and `finish` yield the rows before a problem, then throw a `CsvError`.
  */
 export class Parser {
   readonly #delimiter: number;

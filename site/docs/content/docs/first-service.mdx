@@ -6,7 +6,7 @@ icon: Blocks
 
 Placing an order needs a database and something that sends the receipt. You could pass both to every function, but that gets repetitive. You could make them global, but on Workers the bindings come with each request.
 
-In cerojs, a service is a class that receives its clients in the constructor, so you do not need a dependency injection framework to connect them.
+In cerojs, a service is a class that receives its clients in the constructor, so you need no dependency injection framework to connect them.
 
 ## What a `Service` is
 
@@ -92,10 +92,10 @@ export class Orders extends Service<{ db: DrizzleD1Database; mailer: Mailer }> {
 
 - **`extends Service<{ db, mailer }>`** lists the clients that `Orders` needs. `db` is the normal Drizzle client. `Mailer` is an interface, so any email provider can go behind it.
 - **`this.deps`** has the clients that you passed in, with their types.
-- **`this.gen`** runs the steps. `yield*` gives you the value of a step, or stops there with its error. The errors of all the steps end up in the type of `place`.
-- **`query`** is needed because Drizzle throws when a query fails. `Result.try` turns that into a `DbError`.
+- **`this.gen`** runs the steps. `yield*` gives you the value of a step, or stops there with its error. The type of `place` collects the errors of all the steps.
+- **`query`** exists because Drizzle throws when a query fails. `Result.try` turns that into a `DbError`.
 
-The receipt is sent before the order is saved. If sending fails, nothing was saved, so you can run `place` again. The other way around, the second try would find the order, stop, and never send the receipt.
+`place` sends the receipt before it saves the order. If the send fails, `place` saved nothing, so you can run it again. With the opposite sequence, the second try would find the order, stop, and never send the receipt.
 
 ## Use it
 

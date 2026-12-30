@@ -1,5 +1,5 @@
 /**
- * Check a token that another service signed, and get its claims with their types.
+ * Verify a token (JWT) that another service signed, and get its claims with the types of your schema.
  * @module
  */
 
@@ -20,19 +20,25 @@ import { algorithm, checkKey, fits, verifySignature } from "./algorithm.ts";
 import { InvalidToken, TokenExpired } from "./errors.ts";
 import type { KeySet } from "./jwks.ts";
 
-/** What the token must say to be accepted. */
+/** The options of `verify`: what the token must contain to be accepted. */
 export interface VerifyOptions<S extends StandardSchemaV1> {
-  /** What the claims must look like. Only checked once the token is known to be good. */
+  /** The schema of the claims. `verify` applies it only after all other checks pass. */
   readonly schema: S;
-  /** Who must have issued it, as in its `iss`, or a list of them. */
+  /** The accepted issuer, or a list of them. The `iss` of the token must be one of these. */
   readonly issuer: string | readonly string[];
-  /** Whom it must be for: this service, as in its `aud`. With a list, one of them is enough. */
+  /** The name of this service, or a list of names. The `aud` of the token must include one of them. */
   readonly audience: string | readonly string[];
-  /** The `typ` it must have, such as `"at+jwt"` when the same issuer makes tokens of several kinds. */
+  /**
+   * The required `typ` of the token, such as `"at+jwt"` when the issuer makes several kinds of token. `verify`
+   * does not check `typ` by default.
+   */
   readonly type?: string;
-  /** How far the clocks of both sides may be apart. 0 by default. */
+  /** The allowed difference in seconds between your clock and the clock of the issuer. 0 by default. */
   readonly toleranceSeconds?: number;
-  /** Also accept a token without `exp`, which is valid until its key changes. `false` by default. */
+  /**
+   * With `true`, also accept a token without `exp`, which stays valid until its key changes. `false` by
+   * default.
+   */
   readonly allowNoExpiry?: boolean;
   readonly provider?: Crypto;
 }
@@ -42,7 +48,7 @@ type Json = Readonly<Record<string, unknown>>;
 const invalid = (reason: InvalidToken["reason"], message: string) =>
   InvalidToken.fail({ reason, message });
 
-/** The bytes of a part, only from the one text that writes them. */
+/** Decode one part of a token. `undefined` unless `part` is the canonical Base64 of its bytes. */
 function bytes(part: string): Uint8Array | undefined {
   const decoded = Base64.decodeUrl(part);
   return decoded.ok && Base64.encodeUrl(decoded.value) === part ? decoded.value : undefined;
@@ -77,19 +83,41 @@ function list(
 const isTime = (value: unknown): value is number | undefined =>
   value === undefined || (typeof value === "number" && Number.isFinite(value));
 
-/** The media type of a `typ`, where `application/` can be left out. */
+/** The media type of a `typ`, without the optional `application/` prefix. */
 const mediaType = (typ: unknown): string =>
   String(typ)
     .toLowerCase()
     .replace(/^application\//, "");
 
 /**
- * Check a signed JWT and give its claims. It checks the signature, who issued it, whom it is for and its
- * dates, in that order, and then the claims with your schema.
+ * Verify a signed JWT and return its claims. `verify` checks in this order: the signature, `type`, the issuer,
+ * the audience, the dates, and last your schema.
  *
- * The algorithm is that of the key. A token that names another, or `none`, is refused.
+ * The algorithm in the token must fit the key, and `none` is refused. When a JWK in a set has no `alg`, the
+ * token chooses among the algorithms that fit that key: for an RSA key, the `RS` and `PS` algorithms. A token
+ * stays valid until its `exp`, because `verify` does not check revocation.
+ *
+ * | The problem | The error |
+ * | --- | --- |
+ * | The token is not acceptable | `InvalidToken` |
+ * | The token expired | `TokenExpired` |
+ * | The claims do not match the schema | `SchemaError` |
+ * | A remote key set cannot load | `JwksError` |
+ * | The `CryptoKey` cannot verify JWTs, `issuer` or `audience` is empty, or `toleranceSeconds` is negative | `CryptoError` |
  *
  * @param key - A `CryptoKey` for verifying, or the keys of `Jwks`.
+ *
+ * @example
+ * ```ts
+ * import { Jwt } from "cerojs/crypto/jose";
+ *
+ * const claims = yield* Jwt.verify(token, key, {
+ *   schema: z.object({ sub: z.string() }),
+ *   issuer: "https://app.example.com",
+ *   audience: "https://api.example.com",
+ *   toleranceSeconds: 30,
+ * });
+ * ```
  */
 export const verify: <S extends StandardSchemaV1, E = never>(
   token: string,

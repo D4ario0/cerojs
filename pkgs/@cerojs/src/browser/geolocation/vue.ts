@@ -5,8 +5,8 @@ import { useValue } from "../../state/ref/vue.ts";
 import { watch, type Tracked } from "./index.ts";
 
 /**
- * Follow the device while the component is there. The browser asks the user when it appears, so render it
- * after they choose to share where they are.
+ * Follow the device position while the component is mounted. The browser asks for permission when the component
+ * appears, so render the component after the user chooses to share the location.
  *
  * @example
  * ```vue

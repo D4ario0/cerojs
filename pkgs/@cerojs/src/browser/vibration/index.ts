@@ -1,12 +1,12 @@
 /**
- * Let the user feel that something happened.
+ * Vibrate the device to confirm an event.
  *
- * For what they do without looking, such as scanning one box after another. It does nothing where there is
- * nothing to vibrate, so there is no need to ask first.
+ * Use it for tasks where the user does not watch the screen, such as scanning boxes. On a device that cannot
+ * vibrate, `vibrate` does nothing, so you do not need a support check.
  * @module
  */
 
-/** In milliseconds: on, off, on... */
+/** Times in milliseconds: on, off, on, and so on. */
 const FEELINGS = {
   tap: [10],
   success: [20, 60, 40],
@@ -14,7 +14,7 @@ const FEELINGS = {
   error: [40, 40, 40, 40, 60],
 } as const;
 
-/** The feelings with a name. */
+/** The names of the built-in patterns. */
 export type Feeling = keyof typeof FEELINGS;
 
 const isPattern = (value: unknown): value is readonly number[] =>
@@ -23,12 +23,13 @@ const isPattern = (value: unknown): value is readonly number[] =>
 let pending: ReturnType<typeof setTimeout>[] = [];
 
 /**
- * Vibrate: a feeling by its name, a time in milliseconds, or a pattern of times on and off. It takes the
- * place of one that is still going, and `vibrate(0)` only stops it. Browsers want the user to have touched
- * the page before, so call it from a click.
+ * Vibrate with a `Feeling` name, a time in milliseconds, or a pattern of alternating on and off times. A new call
+ * replaces a running vibration, and `vibrate(0)` only stops it. Browsers require an earlier user interaction with
+ * the page, so call `vibrate` from a click handler.
  *
- * Android does the pattern as it is. iPhones have one kind of tap, and give one for each time on. Other
- * devices do nothing, and neither does a pattern that is not one, such as a negative time. Never let it be the only sign of something.
+ * Android plays the pattern unchanged. An iPhone has one kind of tap, and taps once at the start of each on time.
+ * Other devices do nothing. An invalid pattern, such as one with a negative time, also does nothing. Do not use
+ * vibration as the only signal.
  *
  * @example
  * ```ts
@@ -65,7 +66,7 @@ export function vibrate(what: Feeling | number | readonly number[]): void {
   });
 }
 
-/** Safari cannot vibrate, but from iOS 18 an iPhone gives a tap when a switch changes, even a hidden one. */
+/** Safari cannot vibrate. From iOS 18, an iPhone taps when a switch changes, even a hidden switch. */
 function tapOnIphone(): void {
   const input = document.createElement("input");
   if (!("switch" in input)) return; // only Safari has them
@@ -74,7 +75,7 @@ function tapOnIphone(): void {
   const label = document.createElement("label");
   label.ariaHidden = "true";
   label.style.display = "none";
-  // The page must not take it for a click of the user, which could close a menu.
+  // Page listeners must not see a user click here, because such a click could close a menu.
   for (const type of ["click", "input", "change"])
     label.addEventListener(type, (event) => event.stopPropagation());
   label.append(input);

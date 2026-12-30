@@ -1,15 +1,16 @@
 /**
- * Read X.509 certificates: names, dates, key and extensions. And check who issued one.
+ * Read X.509 certificates (names, dates, key and extensions), and check who issued a certificate.
  *
- * They are behind HTTPS, and also behind signed invoices and documents, where your code has to look inside:
- * whose it is, until when, and which key it has.
+ * HTTPS, signed invoices and signed documents use certificates. For signed invoices and documents, your code
+ * must read the owner, the validity dates and the key of the certificate.
  *
- * `parse` only tells you what a certificate says, and anyone can write one with any name in it. `verify`
- * checks one step: that a certificate was issued by another. To trust it, that other has to be one you already
- * trust, and you still have to check the dates.
+ * `parse` only reports what a certificate says, and anyone can write a certificate with any name. `verify`
+ * checks one step: that one certificate issued another. To trust a certificate, you must already trust its
+ * issuer, and you must still check the dates of both.
  *
- * It runs the same code on every platform. In Node 26.14 or later, `{ native: true }` reads the fields with
- * `X509Certificate`, with the same rules and the same result, if you want to compare.
+ * `parse` runs the same TypeScript code on every platform by default. The boolean option `native` is `false` by
+ * default. With `true`, Node 26.14 or later reads the fields with `X509Certificate`, with the same rules and
+ * the same result.
  *
  * @example
  * ```ts

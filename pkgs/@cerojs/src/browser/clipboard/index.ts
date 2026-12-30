@@ -1,8 +1,8 @@
 /**
- * Copy text, and know whether the browser did it.
+ * Copy text, and report whether the copy succeeded.
  *
- * The browser refuses without HTTPS, or when nobody pressed anything. A "Copied" that shows anyway is found
- * out when pasting.
+ * The browser refuses to copy without HTTPS, or without a click or key press. A UI that always shows "Copied"
+ * misleads the user, who finds the failure only on paste. `copy` returns a `ClipboardError` for a refused copy.
  * @module
  */
 
@@ -10,7 +10,7 @@ import * as Ref from "../../state/ref/index.ts";
 import { Result, type AsyncResult } from "../../result.ts";
 import { TaggedError } from "../../tagged-error.ts";
 
-/** The browser refused, or has no clipboard, as in a page without HTTPS. */
+/** The browser refused to copy, or has no clipboard, such as on a page without HTTPS. */
 export class ClipboardError
   extends /* @__PURE__ */ TaggedError("ClipboardError")<{
     cause: unknown;
@@ -18,7 +18,7 @@ export class ClipboardError
   }> {}
 
 /**
- * Copy text. Call it from a click or a key press, as browsers ask for one.
+ * Copy text. Call `copy` from a click or key press handler, because browsers require a user action.
  *
  * @example
  * ```ts
@@ -36,20 +36,21 @@ export const copy = (text: string): AsyncResult<void, ClipboardError> =>
     (cause) => ClipboardError.make({ cause, message: "The browser did not copy the text" }),
   );
 
-/** The state of a copy button, made with {@link copier}. */
+/** The state and action of a copy button, made with {@link copier}. */
 export interface Copier {
-  /** `true` for a moment after copying. */
+  /** `true` for a short time after a successful copy. */
   readonly copied: Ref.ReadonlyRef<boolean>;
-  /** Copy text. `copied` changes only if the browser did it. */
+  /** Copy text. `copied` becomes `true` only if the copy succeeded. */
   readonly copy: (text: string) => AsyncResult<void, ClipboardError>;
 }
 
 /**
- * Copy text and say so for a moment, 2 seconds by default. Copying again starts the time over.
+ * Make a copier. After a successful copy, `copied` is `true` for `ms` milliseconds, 2000 by default. A new copy
+ * restarts the timer.
  *
- * `useCopy` is this as a hook, in `cerojs/browser/clipboard/react` and `/vue`.
+ * `useCopy` is the hook form of `copier`, in `cerojs/browser/clipboard/react` and `cerojs/browser/clipboard/vue`.
  *
- * @example Svelte needs no hook, since `copied` is a store
+ * @example Svelte needs no hook, because `copied` is a store
  * ```svelte
  * <script lang="ts">
  *   import { copier } from "cerojs/browser/clipboard";

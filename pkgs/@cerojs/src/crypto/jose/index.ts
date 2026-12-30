@@ -1,12 +1,16 @@
 /**
- * Verify the tokens (JWT) that another service issued.
+ * Verify the tokens (JWT) that another service issued, such as Better Auth, Google, Auth0 or Cloudflare Access.
  *
- * Such as Better Auth, Google, Auth0 or Cloudflare Access. A token is text that anyone can write, and decoding
- * it only tells you what it claims. The well-known holes come from trusting the algorithm that the token
- * names, and from accepting one that was made for another app. `Jwt.verify` takes the algorithm from the key,
- * and always asks for an `issuer` and an `audience`.
+ * Anyone can write a token, and decoding a token only shows what it claims. Two well-known attacks use a
+ * verifier that:
  *
- * It does not issue tokens, or keep sessions. That is the job of what logs your users in.
+ * - trusts the algorithm that the token names, or
+ * - accepts a token that was made for another app.
+ *
+ * `Jwt.verify` accepts only an algorithm that fits the key, and always requires the options `issuer` and
+ * `audience`.
+ *
+ * `cerojs/crypto/jose` does not issue tokens or keep sessions. The service that logs in your users does that.
  *
  * @example
  * ```ts

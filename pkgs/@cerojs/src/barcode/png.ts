@@ -11,12 +11,12 @@ import {
 } from "./drawing.ts";
 import { Result, type AsyncResult } from "../result.ts";
 
-/** By default the margin is 11 modules and the scale 2 pixels. */
+/** The options of `png`. The default margin is 11 modules, and the default scale is 2 pixels per module. */
 export interface PngOptions extends PngBase, ImageOptions {}
 
 /**
- * The letters from space to `~`, in 5x7 pixels. Each one takes 7 characters, a row each from the top: a digit
- * of base 32 whose bits are the pixels.
+ * The characters from space to `~`, in 5x7 pixels. Each character takes 7 base-32 digits, one for each row from the
+ * top. The bits of a digit are the pixels of the row.
  */
 const FONT =
   "00000004444404aaa0000aavavaa4fke5u4op248j3cik8lid44800002488842842224804lel40044v4400000c48000v00000000cc" +
@@ -48,11 +48,11 @@ function* write(text: string, left: number, top: number, scale: number): Generat
 }
 
 /**
- * Draw a PNG image, as bytes, without a canvas: for emails, PDF files and printers. The text under the bars
- * has a font of its own, of pixels, for ASCII.
+ * Draw a PNG image, as bytes, without a canvas: for emails, PDF files and printers. The text under the bars uses a
+ * built-in pixel font for ASCII.
  *
- * It gives an `InvalidDrawing` for options that it cannot draw, or an image with a side of more than 16,384 pixels.
- * A long text gets there with a smaller `scale`.
+ * `png` gives an `InvalidDrawing` for options that it cannot draw, or for an image side of more than 16,384 pixels.
+ * For long text, a smaller `scale` keeps the image under this limit.
  */
 export const png = (
   options: PngOptions = {},

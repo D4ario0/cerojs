@@ -1,8 +1,8 @@
 /**
- * The queries of Drizzle in your logger, next to the request that made them.
+ * Log the queries of Drizzle to your `Logger`, with the request fields from `context`.
  *
- * Only the SQL, unless you ask for the values. They come without a name, so nothing could tell a password hash
- * from the rest.
+ * The adapter logs only the SQL, unless you set `params: true`. Query values have no names, so `redact` cannot
+ * tell a password hash from other values.
  * @module
  */
 
@@ -12,8 +12,8 @@ import type { QueryOptions } from "./query.ts";
 export type { QueryOptions } from "./query.ts";
 
 /**
- * The `logger` of Drizzle: a line for each query, as it is sent. Drizzle does not say how long one took or
- * whether it failed.
+ * The `logger` option of Drizzle. It writes one record for each query, when Drizzle sends the query. Drizzle does
+ * not report the duration or failure of a query.
  *
  * ```ts
  * const db = drizzle(env.DB, { logger: logger(log.child("db")) });

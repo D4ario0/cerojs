@@ -3,13 +3,13 @@ import { image, type PngBase } from "../_internal/draw/png.ts";
 import { SCALE, layout, type Renderer } from "./drawing.ts";
 import { Result, type AsyncResult } from "../result.ts";
 
-/** By default the margin is 4 modules and the scale 4 pixels. */
+/** The options of `png`. The default margin is 4 modules, and the default scale is 4 pixels per module. */
 export interface PngOptions extends PngBase {}
 
 /**
  * Draw a PNG image, as bytes, without a canvas: for emails, PDF files and printers.
  *
- * It gives an `InvalidDrawing` for options that it cannot draw, or an image with a side of more than 16,384 pixels.
+ * `png` gives an `InvalidDrawing` for options that it cannot draw, or for an image side of more than 16,384 pixels.
  *
  * @example
  * ```ts

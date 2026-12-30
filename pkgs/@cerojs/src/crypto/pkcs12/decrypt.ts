@@ -7,7 +7,7 @@ import { deriveKey, type KdfOptions } from "../legacy/pkcs12-kdf.ts";
 import { decryptRc2 } from "../legacy/rc2.ts";
 import { decryptTripleDes } from "../legacy/triple-des.ts";
 
-/** Thrown inside this folder, and turned into the errors of `parse` at its end. */
+/** Thrown inside this folder. `parse` turns it into an error of its result. */
 export class Unsupported extends Error {
   constructor(
     readonly oid: string,
@@ -21,7 +21,10 @@ export class Wrong extends Error {}
 export interface Context extends NativeOptions {
   readonly subtle: SubtleCrypto;
   readonly password: string | null;
-  /** Read a number of iterations, and count the work it asks for: `blocks` times as much. */
+  /**
+   * Read a number of iterations from `field`, and subtract `blocks` times that number from the work limit of
+   * the file.
+   */
   readonly iterations: (field: Element, blocks: number) => number;
 }
 
@@ -29,7 +32,7 @@ const MAX_ITERATIONS = 2_000_000;
 const MAX_WORK = 8_000_000;
 export const MAX_SALT = 65_536;
 
-/** Whoever makes a file chooses how much work it takes to open, so limit each part and the whole. */
+/** The maker of a file chooses how much work it takes to open. So limit each derivation and the total. */
 export function workLimit(): Context["iterations"] {
   let left = MAX_WORK;
   return (field, blocks) => {
@@ -70,7 +73,7 @@ const aes: Cipher = async (key, iv, data, { subtle }) => {
 const tripleDes: Cipher = (key, iv, data, { native }) =>
   decryptTripleDes(key, iv, data, { native });
 
-/** Ciphers whose key comes from the derivation of PKCS#12, with SHA-1. */
+/** Ciphers whose key comes from the PKCS#12 key derivation with SHA-1. */
 const OLD: Record<string, readonly [Cipher, keySize: number]> = {
   "1.2.840.113549.1.12.1.3": [tripleDes, 24],
   "1.2.840.113549.1.12.1.4": [tripleDes, 16],

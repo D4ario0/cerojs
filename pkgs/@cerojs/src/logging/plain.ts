@@ -17,7 +17,7 @@ interface Walk {
 
 /**
  * Copy fields into plain JSON data, masking what sits under a secret key on the way. One walk does
- * both, so nothing is written that was not checked. Getters and `toJSON` are not run.
+ * both, so it writes nothing that it did not check. Getters and `toJSON` are not run.
  */
 export function toPlainFields(
   fields: Readonly<Record<string, unknown>>,

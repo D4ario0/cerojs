@@ -1,14 +1,15 @@
 /**
  * Structured logs that hide secrets and never throw.
  *
- * `console.log("failed")` is enough until the night you need it. Then it does not say which request it was,
- * which customer or which error, and three lines above there is a password in plain text.
+ * A `console.log("failed")` does not say which request, customer or error failed. A nearby log line can also
+ * show a password in plain text.
  *
- * Here each line is an object that you can search. It carries the fields of its request, and `redact` masks
- * the keys you name before anything is written. If a sink fails, your request goes on.
+ * With `Logger`, each log line is an object that you can search. The `context` setting adds the fields of the
+ * current request. The `redact` setting masks the values of the keys you name, before any sink receives them.
+ * If a sink fails, your request continues.
  *
- * Make one logger for the app, and import it where you log. {@link Redacted} wraps a secret so it cannot be
- * printed by accident.
+ * Make one logger for the app, and import it where you log. {@link Redacted} wraps a secret, so that you do not
+ * print the secret by accident.
  *
  * | To send lines to | Use |
  * | --- | --- |
@@ -17,8 +18,8 @@
  * | Anything with OpenTelemetry | `cerojs/logging/sink/otlp` |
  * | Somewhere else | Your own {@link Sink}, an object with `write` |
  *
- * Hono, Koa, Drizzle, Kysely, Better Auth and Effect can write to it too, each with its import in
- * `cerojs/logging/adapter/`.
+ * Hono, Koa, Drizzle, Kysely, Better Auth and Effect can also write to your `Logger`. Each has its own import
+ * under `cerojs/logging/adapter/`.
  *
  * @example
  * ```ts

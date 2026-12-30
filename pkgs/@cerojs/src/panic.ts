@@ -2,8 +2,40 @@ import { hasBrand } from "./_internal/brand.ts";
 import { errorToJSON } from "./_internal/errors.ts";
 
 /**
- * A defect: a bug, or something that you hold to be impossible. Throw one from your own code to say so, and
- * `Panic.is` tells it from other exceptions. cerojs never throws one.
+ * A defect: a bug, or a state that you believe is impossible.
+ *
+ * A `Result` is for failures that a caller can handle, such as an order that does not exist. A caller cannot handle
+ * a broken invariant: only a code change fixes it. Throw a `Panic` for a broken invariant. Then a log or an error
+ * handler can use `Panic.is` to tell your detected defect from other exceptions.
+ *
+ * `Panic` is not part of any type: no `Result` carries a `Panic`, and `match` has no case for it. The `match` and
+ * `map` methods of a result do not catch a `Panic`. cerojs never throws a `Panic`.
+ *
+ * Do not throw a `Panic` inside the function that you pass to `Result.try`. `Result.try` catches every exception,
+ * including a `Panic`.
+ *
+ * @example
+ * ```ts
+ * import { Panic } from "cerojs";
+ *
+ * function shippingCents(country: "ES" | "FR") {
+ *   switch (country) {
+ *     case "ES":
+ *       return 400;
+ *     case "FR":
+ *       return 700;
+ *     default:
+ *       throw new Panic("A country without a shipping price", country);
+ *   }
+ * }
+ *
+ * try {
+ *   shippingCents("ES");
+ * } catch (error) {
+ *   if (!Panic.is(error)) throw error;
+ *   console.error(error.message, error.cause);
+ * }
+ * ```
  *
  * @category errors
  */
@@ -33,7 +65,7 @@ export class Panic extends Error {
     return errorToJSON(this);
   }
 
-  /** Narrow an unknown value to a {@link Panic} with an instance check. */
+  /** Narrow an unknown value to a {@link Panic}. It also recognizes a `Panic` from another copy of cerojs. */
   static is(value: unknown): value is Panic {
     return hasBrand(value, "Panic");
   }

@@ -1,8 +1,8 @@
 /**
- * The requests of Koa in your logger: one line for each, with its status and how long it took.
+ * Log each Koa request to your `Logger`, as one record with the status and the duration.
  *
- * A 5xx carries the error that was thrown. A 4xx does not, since it is a mistake of the caller, and its stack
- * would look like a failure of yours.
+ * A 5xx record has the thrown error. A 4xx record does not, because the caller made the mistake. A stack there
+ * would look like a server failure.
  * @module
  */
 
@@ -11,7 +11,7 @@ import { startRequest, type RequestOptions } from "./request.ts";
 
 export type { RequestOptions } from "./request.ts";
 
-/** The part of Koa's `Context` the middleware uses. */
+/** The part of the Koa `Context` that the middleware uses. */
 export interface KoaContext {
   readonly method: string;
   readonly path: string;
@@ -19,11 +19,11 @@ export interface KoaContext {
 }
 
 /**
- * A Koa middleware that writes one line per request, at `error` for a 5xx, `warn` for a 4xx and `info` for
- * the rest. A 5xx carries the error that was thrown. The query string is left out, since it can carry
- * secrets. Use it before the other middleware.
+ * A Koa middleware that writes one record per request: `error` for a 5xx, `warn` for a 4xx and `info` for other
+ * statuses. A 5xx record has the thrown error. The record omits the query string, which can contain secrets.
+ * Register this middleware before the others.
  *
- * Koa also prints errors by itself. Set `app.silent = true` to have them only here.
+ * Koa also prints errors itself. To log errors only through your `Logger`, set `app.silent = true`.
  *
  * ```ts
  * app.use(logger(log.child("http")));
@@ -46,7 +46,7 @@ export function logger<C extends KoaContext>(
   };
 }
 
-/** The status Koa answers a thrown error with, which it sets after every middleware has ended. */
+/** The status that Koa sends for a thrown error. Koa sets it after all middleware finishes. */
 function statusOf(error: unknown): number {
   const { status, statusCode, code } = (error ?? {}) as {
     status?: unknown;

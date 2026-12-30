@@ -1,25 +1,24 @@
 /**
- * The `Temporal` polyfill by Adam Shaw, repackaged so you can import it from cerojs.
+ * The `Temporal` polyfill by Adam Shaw, repackaged as `cerojs/time`.
  *
- * We did not write a time module. We are excited about `Temporal`, the new API for dates and times in JavaScript,
- * and we would rather use it than invent our own. So we took a polyfill and put it in cerojs as it is, with no
- * methods of ours on top.
+ * This module is not a date and time API of cerojs. It uses `Temporal`, the new standard JavaScript API for dates and
+ * times. cerojs includes the polyfill unchanged and adds no methods.
  *
- * If your runtime already has `Temporal`, the import gives you that one. The polyfill still adds about 23 KB to
- * your bundle, minified and gzipped, so skip the import where you can:
+ * If your runtime has `Temporal`, the import gives you the native `Temporal`. The polyfill code still adds about
+ * 23 KB (minified and gzipped) to your bundle, so skip the import where possible:
  *
  * | Your code runs on | Import it? |
  * | --- | --- |
- * | Node 26 or later, Bun 1.5, Deno 2.9 | No, `Temporal` is built in |
+ * | Node 26 or later, Bun 1.5, Deno 2.9 | No, the runtime includes `Temporal` |
  * | Node 22 or 24 | Yes |
  * | Workers | No, set a compatibility date of `2026-12-01` or later, or add the `temporal` flag |
- * | Browsers | Yes, Safari got it in 27.3 and many people will stay on older versions for years |
- * | A library | Yes, since your users choose the runtime |
+ * | Browsers | Yes, Safari added `Temporal` in 27.3, and many people will use older versions for years |
+ * | A library | Yes, because your users choose the runtime |
  *
- * Without the import, `Temporal` is a global and your code stays the same. For its types, add `"ESNext"` to the
- * `lib` of your `tsconfig.json`. You can also keep the import and leave the polyfill out, by adding `"temporal"` to
- * the `conditions` of your bundler. On Workers we always leave it out, and the import fails if you have not set
- * the compatibility date or the flag.
+ * Without the import, use the global `Temporal`, and the rest of your code stays the same. For the types of the
+ * global, add `"ESNext"` to `lib` in your `tsconfig.json`. You can also keep the import and leave out the polyfill:
+ * add `"temporal"` to the `conditions` of your bundler. A Workers bundle never includes the polyfill. There, the
+ * import throws a `TypeError` if you have not set the compatibility date or the flag.
  *
  * @example
  * ```ts
@@ -49,8 +48,9 @@
  * landed.until(landed.with({ day: landed.daysInMonth })).days; // 21
  * ```
  *
- * The `Temporal` code is taken from [temporal-polyfill](https://github.com/fullcalendar/temporal-polyfill), by
- * Adam Shaw. Read the full API on [MDN](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal).
+ * The `Temporal` code comes from [temporal-polyfill](https://github.com/fullcalendar/temporal-polyfill), by
+ * Adam Shaw. Read the full API on
+ * [MDN](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal).
  * @module
  */
 

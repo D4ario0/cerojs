@@ -1,19 +1,20 @@
 /**
  * Encryption with ChaCha20-Poly1305 (RFC 8439), which hides the data and detects any change to it.
  *
- * It does the same as `Aead`, which uses AES, and `Aead` is still the one to use by default. This one is for
- * systems that ask for it, as many protocols and libraries do.
+ * `Aead` does the same job with AES. Use `Aead` by default, and use `ChaCha20` when a protocol or a system
+ * requires it.
  *
- * Web Crypto does not have it in most places. Node and Workers do in `node:crypto`, which is used there, and in
- * the browser and in Bun the work is done by [noble](https://github.com/paulmillr/noble-ciphers), by Paul
- * Miller, included as he publishes it. The result is the same, and always a promise.
+ * Most platforms do not have ChaCha20-Poly1305 in Web Crypto. Node and Workers have it in `node:crypto`, and
+ * cerojs uses that there. In the browser and in Bun, cerojs uses the code of
+ * [noble](https://github.com/paulmillr/noble-ciphers), by Paul Miller, included as he publishes it. Both
+ * implementations give the same result. `encrypt` and `decrypt` always return a promise.
  *
- * For the same reason the key is not a `CryptoKey`, which keeps its bytes out of the reach of JavaScript. It is a
- * `Redacted`: it does not print and the logger masks it, but code that calls `reveal` gets the bytes. If that
- * matters, use `Aead`, whose keys cannot be read.
+ * noble works on the key bytes in JavaScript, so the key is not a `CryptoKey`, which hides its bytes from
+ * JavaScript. The key is a `Redacted`: it does not print and the logger masks it, but code that calls `reveal`
+ * gets the bytes. If that is a risk for you, use `Aead`, whose keys cannot be read by default.
  *
- * Each `encrypt` picks a new `iv`, which is not secret: store it next to the ciphertext. As with `Aead`, change
- * the key before 4 billion messages, since a repeated `iv` gives away what it encrypted.
+ * Each `encrypt` picks a new random `iv`, which is not secret: store it next to the ciphertext. Change the key
+ * before you encrypt 4 billion messages with it, because a repeated `iv` reveals data.
  *
  * @example
  * ```ts
@@ -43,12 +44,18 @@ import { Result, type AsyncResult } from "../result.ts";
 import type { Sealed } from "./aead.ts";
 import { CryptoError, DecryptionFailed, InvalidKey } from "./errors.ts";
 
-/** 32 secret bytes. They do not print: `reveal()` gives them, to store them somewhere safe. */
+/**
+ * A key of 32 secret bytes. The key does not print. `reveal()` returns the bytes, so that you can store them
+ * somewhere safe.
+ */
 export type Key = Redacted<Uint8Array<ArrayBuffer>>;
 
-/** What to tie the ciphertext to. */
+/**
+ * The options of `encrypt` and `decrypt`. The option `native` is `true` by default. With `true`, ChaCha20 uses
+ * `node:crypto` where that has the cipher. With `false`, it always uses noble.
+ */
 export interface Options extends NativeOptions {
-  /** Authenticated and not encrypted. */
+  /** Data that the tag authenticates but `encrypt` does not encrypt. Empty by default. */
   readonly additionalData?: string | Uint8Array;
 }
 
@@ -66,7 +73,9 @@ interface NodeCiphers {
   createDecipheriv: Make<NodeCipher & { setAuthTag(tag: Uint8Array): unknown }>;
 }
 
-/** The cipher of the platform, or `undefined`. Bun has the function, and throws for this name. */
+/**
+ * The cipher of `node:crypto`, or `undefined`. Bun has these functions, but they throw for this cipher name.
+ */
 function native<K extends keyof NodeCiphers>(
   make: K,
   key: Uint8Array,
@@ -92,13 +101,18 @@ function reveal(operation: string, key: Key): Result<Uint8Array, CryptoError> {
 /** Make a key. */
 export const generateKey = (): Key => Redacted.make(random(32));
 
-/** Use 32 random bytes as a key. They are copied. For a password, derive them first with `Kdf.pbkdf2`. */
+/**
+ * Use 32 random bytes as a key. `key` copies the bytes. Another length is an `InvalidKey`. To make a key from a
+ * password, first derive the bytes with `Kdf.pbkdf2`.
+ */
 export const key = (bytes: Uint8Array): Result<Key, InvalidKey> =>
   bytes.length === 32
     ? Result.ok(Redacted.make(new Uint8Array(bytes)))
     : InvalidKey.fail({ message: `A ChaCha20 key has 32 bytes, got ${bytes.length}` });
 
-/** Encrypt bytes, or the UTF-8 bytes of a string. The ciphertext ends with a tag of 16 bytes. */
+/**
+ * Encrypt bytes, or the UTF-8 bytes of a string. The last 16 bytes of `ciphertext` are the authentication tag.
+ */
 export const encrypt = (
   data: string | Uint8Array,
   key: Key,
@@ -117,7 +131,10 @@ export const encrypt = (
     return { iv, ciphertext: concat([start, cipher.final(), cipher.getAuthTag()]) };
   });
 
-/** Check and decrypt what `encrypt` made, or another library with the same `iv` and the tag at the end. */
+/**
+ * Check and decrypt the output of `encrypt`. It also reads the output of another library that uses a 12 byte
+ * `iv` and puts the tag at the end of the ciphertext.
+ */
 export const decrypt = /* @__PURE__ */ Result.fn("ChaCha20.decrypt")(async function* (
   sealed: Sealed,
   key: Key,

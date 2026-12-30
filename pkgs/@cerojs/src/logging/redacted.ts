@@ -1,12 +1,14 @@
 import { REDACTED, toLog } from "./to-log.ts";
 
 /**
- * A secret that prints as `[Redacted]` in text, JSON, the console and logs. Read it with `reveal()`
- * where it is used. It prevents accidents, not code that calls `reveal`.
+ * A secret that shows as `[Redacted]` in strings, JSON, the console and logs. With a `label`, it shows as
+ * `[Redacted:label]`. Call `reveal()` where you use the secret.
  *
- * To choose what your own class shows in logs, give it a `[Redacted.toLog]()` method. A field added to
- * the class later then stays out of the logs until you list it. If the method throws, the log has
- * `[Redacted]`.
+ * `Redacted` prevents accidents, but any code can call `reveal`. A `structuredClone` gives `{}`, without the
+ * secret. After storage or a queue, wrap the value again.
+ *
+ * To choose what your own class shows in logs, give the class a `[Redacted.toLog]()` method. A field that you add
+ * later stays out of the logs until the method returns it. If the method throws, the log shows `[Redacted]`.
  *
  * @example
  * ```ts
@@ -25,7 +27,7 @@ import { REDACTED, toLog } from "./to-log.ts";
  * ```
  */
 export class Redacted<out T = string> {
-  /** The key of the method that returns what to log instead of the object. */
+  /** The key of the method that returns what the logger writes instead of the object. */
   static readonly toLog: typeof toLog = toLog;
 
   readonly #value: T;
@@ -36,12 +38,12 @@ export class Redacted<out T = string> {
     this.#text = label ? `[Redacted:${label}]` : REDACTED;
   }
 
-  /** Wrap a secret. `label` says which one it is where it is printed. */
+  /** Wrap a secret. `label` names the secret in the printed text. Default: no label. */
   static make<T>(value: T, options: { readonly label?: string } = {}): Redacted<T> {
     return new Redacted(value, options.label);
   }
 
-  /** The secret itself. */
+  /** Return the wrapped secret. */
   reveal(): T {
     return this.#value;
   }

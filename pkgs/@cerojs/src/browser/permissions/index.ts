@@ -1,8 +1,8 @@
 /**
- * Know what the user allowed, without asking.
+ * Read the permission state, without prompting the user.
  *
- * You get one chance, since a "no" is remembered. The browser asks when you use the thing itself, so show why
- * you need it while the answer is still `"prompt"`.
+ * The browser remembers a refusal. The browser prompts when you use the feature, such as the camera. So while the
+ * state is `"prompt"`, first explain why you need the permission.
  * @module
  */
 
@@ -11,14 +11,14 @@ import type * as Ref from "../../state/ref/index.ts";
 import { Result, type AsyncResult } from "../../result.ts";
 import { TaggedError } from "../../tagged-error.ts";
 
-/** The browser does not say. Not every one knows every name. */
+/** The browser cannot report the state of this permission. Browsers support different permission names. */
 export class PermissionsError
   extends /* @__PURE__ */ TaggedError("PermissionsError")<{
     cause: unknown;
     message: string;
   }> {}
 
-/** What to ask about. The two of the clipboard are missing in the types of TypeScript. */
+/** The permission names. TypeScript's `PermissionName` type lacks the two clipboard names. */
 export type Name = PermissionName | "clipboard-read" | "clipboard-write";
 
 const ask = (name: Name): AsyncResult<PermissionStatus, PermissionsError> =>
@@ -29,7 +29,7 @@ const ask = (name: Name): AsyncResult<PermissionStatus, PermissionsError> =>
   );
 
 /**
- * The state now: `"granted"`, `"denied"` or `"prompt"`. It never asks the user.
+ * The current state: `"granted"`, `"denied"` or `"prompt"`. `query` never prompts the user.
  *
  * @example
  * ```ts
@@ -42,10 +42,10 @@ export const query = (name: Name): AsyncResult<PermissionState, PermissionsError
   ask(name).map((status) => status.state);
 
 /**
- * The state as a `Ref`, which follows what the user changes in the settings of the browser. It is
- * `undefined` until the browser answers, and stays so if it does not say.
+ * The state as a `Ref`, which follows the changes that the user makes in the browser settings. The value is
+ * `undefined` until the browser answers, and stays `undefined` if the browser cannot report the state.
  *
- * @example Svelte needs no hook, since what `watch` gives is a store
+ * @example Svelte needs no hook, because `watch` returns a store
  * ```svelte
  * <script lang="ts">
  *   import { watch } from "cerojs/browser/permissions";

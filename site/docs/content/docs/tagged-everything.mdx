@@ -4,9 +4,9 @@ description: "TypeScript can check your business rules, not only your spelling. 
 icon: Tags
 ---
 
-TypeScript is an underrated language. Most of us use it to catch typos and to get autocomplete, and we describe our data with it the way we would fill in a form: a `string` here, a `number` there, a few optional fields.
+TypeScript is an underrated language. Most of us use it to catch typos and to get autocomplete. We describe our data with it the way we would complete a form: a `string` here, a `number` there, a few optional fields.
 
-It can do much more than that. A type can say that a customer is on one of three plans, that only two of them have seats, and that every function dealing with plans has to answer for all three. Rust and Swift programmers use this every day and call it an enum with data. TypeScript has had it since 2016, and most codebases still write `plan: string`.
+It can do much more than that. A type can say that a customer is on one of three plans, and that only two plans have seats. It can also say that every function for plans must handle all three. Rust and Swift programmers use this every day and call it an enum with data. TypeScript has had it since 2016, and most codebases still write `plan: string`.
 
 This article starts from that `string` and builds up, one step at a time, to the tools in cerojs. The first half does not use the library at all.
 
@@ -21,7 +21,7 @@ function canInvite(plan: string, members: number, seats = 0) {
 }
 ```
 
-This is correct on the day you write it. Months later sales closes the first enterprise customer, with 200 seats. `"enterprise"` is not `"pro"`, so the function falls through to the last line and gives your largest customer the limits of the free plan. There was no compile error, because as far as TypeScript knows a plan is any text, and any text is handled.
+This is correct on the day you write it. Months later sales closes the first enterprise customer, with 200 seats. `"enterprise"` is not `"pro"`, so the function reaches the last line. Your largest customer gets the limits of the free plan. There was no compile error, because as far as TypeScript knows a plan is any text, and the function handles any text.
 
 So describe the plans instead. Each one gets a field with its name, and only the data that belongs to it:
 
@@ -32,7 +32,7 @@ type Plan =
   | { _tag: "Enterprise"; seats: number; contractCents: number };
 ```
 
-`"Free"` is a type here. The `_tag` of the first member can hold that one text and nothing else, which means that checking the tag tells TypeScript which member it is looking at:
+`"Free"` is a type here. The `_tag` of the first member can hold that one text and nothing else. So when you check the tag, TypeScript knows which member it has:
 
 ```ts
 if (plan._tag === "Pro") {
@@ -97,13 +97,13 @@ export const priceCents = (plan: Plan) =>
   });
 ```
 
-There is no `default` to remember. The day you add a `Team` plan, every `match` in the codebase stops compiling until it has a case for it, and the list of errors is your list of things to do.
+There is no `default` to remember. The day you add a `Team` plan, every `match` in the codebase stops compiling until it has a case for it. The list of errors is your list of things to do.
 
 This is also how [tagged errors](/cerojs/docs/errors) work. A `Result` carries a union of errors, each with its tag, and its `match` is the function above with a case for `Ok`.
 
 ## You just wrote the Strategy pattern
 
-If you have read about design patterns, `priceCents` may look familiar. [Strategy](https://refactoring.guru/design-patterns/strategy) takes a class that does one thing in many ways, usually with a large conditional in the middle, and moves each way into its own class behind a shared interface:
+If you know design patterns, `priceCents` may look familiar. [Strategy](https://refactoring.guru/design-patterns/strategy) starts with a class that does one thing in many ways, usually with a large conditional. It moves each way into its own class behind a shared interface:
 
 ```ts
 interface Pricing {
@@ -119,15 +119,15 @@ class ProPricing implements Pricing {
 // and FreePricing, and EnterprisePricing
 ```
 
-The cases of a `match` do the same job. Each function is a strategy, and the tag selects it. Refactoring Guru lists this among the drawbacks of the pattern: in a language with functions as values, a set of functions can replace the strategy objects without the extra classes and interfaces.
+The cases of a `match` do the same job. Each function is a strategy, and the tag selects it. Refactoring Guru lists this as a drawback of the pattern. In a language with functions as values, functions can replace the strategy objects, without the extra classes and interfaces.
 
 What the tag adds is that the choice itself is data. You cannot save a `ProPricing` object in a database and expect it to work when you read it. You can save `{ _tag: "Pro", seats: 5 }`, and pick the strategy again tomorrow, on another machine.
 
-Keep the interface when the strategies are written by people you do not know, such as the payment providers of a plugin system. A union is a closed list. That is what lets the compiler check it, and it also means that nobody can add to it from outside.
+Keep the interface when people you do not know write the strategies, such as the payment providers of a plugin system. A union is a closed list. That is what lets the compiler check it, and it also means that nobody can add to it from outside.
 
 ## `TaggedClass`: give the data its behavior
 
-So far a plan is a plain object, and everything about it lives in functions somewhere else. That is right for the invoice or the email, which are not the plan's business. But the price of a pro plan depends only on its own seats, and it would be nice to ask the plan.
+So far a plan is a plain object, and everything about it lives in functions somewhere else. That is right for the invoice or the email, which are not the concern of the plan. But the price of a pro plan depends only on its own seats. It would be nice to ask the plan.
 
 A `TaggedClass` is a member of the union written as a class. You give it the tag, `match` becomes a method, and you can add methods of your own:
 
@@ -157,7 +157,7 @@ What one plan knows about itself goes in its class. What differs between plans g
 
 Classes have a problem that plain objects did not. Save that `Pro` in a database, and the row you read later is `{ _tag: "Pro", seats: 5 }`. The data is complete, but the class is gone, and `priceCents` and `match` went with it.
 
-`Pro.make(row)` would restore it, if you knew that the row is a `Pro`. Usually you do not: you asked for the plan of a customer, and it can be any of the three. The type `Free | Pro | Enterprise` has the answer, but types are erased before your code runs.
+`Pro.make(row)` would restore it, if you knew that the row is a `Pro`. Usually you do not: you asked for the plan of a customer, and it can be any of the three. The type `Free | Pro | Enterprise` has the answer, but the compiler erases types before your code runs.
 
 `TaggedUnion` is the next step after `TaggedClass`. It takes the classes and keeps the list at runtime:
 
@@ -189,7 +189,7 @@ There is no serialization format here. `from` reads the tag and calls the constr
 
 ### Send one to a Durable Object
 
-RPC has the same problem as storage. A Worker knows the plan of a customer, and the Durable Object that charges them wants to `match` on it, but Cloudflare refuses to send an instance of a class and throws a `DataCloneError`.
+RPC has the same problem as storage. A Worker knows the plan of a customer, and the Durable Object that charges them wants to `match` on it. But Cloudflare refuses to send an instance of a class, and throws a `DataCloneError`.
 
 So send the data, and make the plan again on the other side with `from`. `TaggedUnion.Data` is the type of that data:
 
@@ -234,13 +234,13 @@ export const currentPlan = async (billing: Stub) =>
 
 If you forget the spread in `current`, `deserialize` does not compile. A plan deeper inside the value, such as `{ plan, members }`, is not checked, so spread that one too.
 
-The `UnknownVariant` case is not only for old rows. During a deploy the Worker can already be the new version while the Object is still the old one, and send a plan that the Object has never heard of.
+The `UnknownVariant` case is not only for old rows. During a deploy the Worker can already be the new version while the Object is still the old one. It can then send a plan that the Object has never heard of.
 
-The `plan` getter is how the Object keeps its plan. A Durable Object loses its memory when it is evicted, and reading from storage each time gives you the same plan, with its methods, before and after. There is no second copy to keep up to date.
+The `plan` getter is how the Object keeps its plan. A Durable Object loses its memory on eviction. A read from storage each time gives you the same plan, with its methods, before and after. There is no second copy to keep up to date.
 
 ## `TaggedEnum`: when it is only data
 
-Many unions never need a method. A payment, an event or a message in a queue is a name with a few fields, and writing a class for each is work without a reward. With `TaggedEnum` you write one function per variant, which returns its fields:
+Many unions never need a method. A payment, an event or a message in a queue is a name with a few fields. A class for each one is work without a reward. With `TaggedEnum` you write one function per variant, which returns its fields:
 
 ```ts title="payments.ts"
 export const Payment = TaggedEnum({
@@ -266,9 +266,9 @@ It writes the classes for you and joins them, so `match` and `from` are already 
 
 ### Why it fits serverless
 
-On a server that stays up, a value can live in memory for as long as you need it. Serverless code does not have that. A payment starts in a request, goes into a queue, is picked up by another instance, and ends in a Durable Object. Between those steps it exists only as serialized data.
+On a server that stays up, a value can live in memory for as long as you need it. Serverless code does not have that. A payment starts in a request and goes into a queue. Another instance reads it, and it ends in a Durable Object. Between those steps it exists only as serialized data.
 
-Durable execution goes further. A Cloudflare Workflow saves what each step returns, and [can lose everything else in memory](https://developers.cloudflare.com/workflows/build/rules-of-workflows/) while it sleeps or waits for an event. When it wakes up, all it has is what the steps saved.
+Durable execution goes further. A Cloudflare Workflow saves what each step returns, and [can lose all other memory](https://developers.cloudflare.com/workflows/build/rules-of-workflows/) while it sleeps or waits for an event. When it wakes up, all it has is what the steps saved.
 
 A `TaggedEnum` suits this because it is nothing more than a tag and its fields. There is no method that you could miss on the other side, and the tag that chose the strategy travels with the data:
 
@@ -318,9 +318,9 @@ export const badge = (plan: Plan) =>
   });
 ```
 
-Their editor suggests `Free` and `Pro`, `support` exists only on the plan that has it, and a plan without a case does not compile. They get everything in this article without a class, a generic or an import from cerojs.
+Their editor suggests `Free` and `Pro`, `support` exists only on the plan that has it, and a plan without a case does not compile. They get all of this without a class, a generic or an import from cerojs.
 
-Your side is one function. It turns each of their objects into a function that adds what changes per customer, and hands them all to `TaggedEnum`:
+Your side is one function. It turns each of their objects into a function that adds what changes per customer. Then it gives all the functions to `TaggedEnum`:
 
 ```ts title="plans.ts"
 type Customer = { expiresAt: number };
@@ -338,7 +338,7 @@ export function createPlans<const Plans extends Record<string, { seats: number }
 }
 ```
 
-The type parameter does two jobs. `const` keeps `"Free"` and `"Pro"` as names instead of any text, and `extends` says what every plan must have, so a plan without `seats` is an error in their editor and not in your library. The `as` is there because `Object.fromEntries` forgets the names of the keys. It is the only cast, and it stays on your side.
+The type parameter does two jobs. `const` keeps `"Free"` and `"Pro"` as names instead of any text, and `extends` says what every plan must have. So a plan without `seats` is an error in their editor, not in your library. The `as` is there because `Object.fromEntries` forgets the names of the keys. It is the only cast, and it stays on your side.
 
 `PlanOf` gives them the type of a plan, so that they do not have to import `TaggedEnum.Infer`:
 
@@ -369,4 +369,4 @@ Notice that `createPlans` copies `expiresAt` by name, and does not spread the cu
 | Plain objects with a `_tag` that you did not make | `matchError`, which takes any of them |
 | Names without data | A union of texts: `"draft" \| "sent"` |
 
-If you are not sure, start with `TaggedEnum`. When a variant needs a method, write the classes and join them with a `TaggedUnion`. What you stored is still valid, since both save the tag and the fields, and every `match` stays as it is. Only the lines that create a value change.
+If you are not sure, start with `TaggedEnum`. When a variant needs a method, write the classes and join them with a `TaggedUnion`. What you stored is still valid, since both save the tag and the fields. Every `match` stays as it is. Only the lines that create a value change.

@@ -12,10 +12,11 @@ import {
 import { stored, type Options } from "./index.ts";
 
 /**
- * A Vue ref that is saved in the browser as {@link stored} does: it is there on the next visit, and in
- * every component and tab that uses the key. Works with `v-model`. Replace objects instead of changing them.
+ * A Vue ref saved in the browser with {@link stored}. All components that use the key share the value. With
+ * `localStorage`, the value also reaches other tabs and the next visit. The ref works with `v-model`. Replace
+ * objects instead of mutating them.
  *
- * In a component it is `initial` until it is mounted, so that the page matches what a server rendered.
+ * In a component, the ref holds `initial` until Vue mounts the component, so the page matches the server render.
  *
  * @example
  * ```vue
@@ -44,7 +45,7 @@ export function useStored<A>(key: string, initial: A, options?: Options): Writab
     get: () => value.value,
     set(next) {
       ref.set(next);
-      value.value = next; // before it is mounted, nothing else does
+      value.value = next; // before the mount, no subscription updates `value`
     },
   });
 }

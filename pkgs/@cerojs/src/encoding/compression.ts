@@ -1,12 +1,12 @@
 /**
  * Compress and decompress bytes with gzip, zlib (`deflate`) or raw DEFLATE.
  *
- * The platform does the work, with `CompressionStream`, but it only takes streams and has no limit. A file of
- * a few kilobytes can decompress to gigabytes and take your server with it. Here you pass bytes and get bytes,
- * and with `maxSize` `decompress` stops in time.
+ * The runtime compresses with `CompressionStream`, which accepts only streams and has no size limit. A file of a
+ * few kilobytes can decompress to gigabytes and exhaust the memory of your server. `compress` and `decompress`
+ * take bytes and return bytes. The `maxSize` option of `decompress` stops at a size that you choose.
  *
- * `deflate` is the zlib wrapper (RFC 1950), the format PNG and `Content-Encoding: deflate` use. `deflate-raw`
- * (RFC 1951) has no header or checksum, as in ZIP entries.
+ * The format `deflate` is the zlib wrapper (RFC 1950), which PNG and `Content-Encoding: deflate` use. The format
+ * `deflate-raw` (RFC 1951) has no header and no checksum. ZIP entries use it.
  *
  * @example
  * ```ts
@@ -28,8 +28,11 @@ import { TaggedError } from "../tagged-error.ts";
 export type Format = "gzip" | "deflate" | "deflate-raw";
 
 /**
- * The input is not valid data in the format, decompressing it produced more than `maxSize` bytes, or the runtime does
- * not have the format.
+ * Compression or decompression failed. The causes are:
+ *
+ * - The input is not valid data in the format.
+ * - The decompressed output is larger than `maxSize` bytes.
+ * - The runtime does not support the format.
  */
 export class CompressionError
   extends /* @__PURE__ */ TaggedError("CompressionError")<{
@@ -58,7 +61,7 @@ const open = (
       }),
   );
 
-/** Put bytes through a transform. What goes wrong comes out of the readable side. */
+/** Write bytes into a transform. The readable side of the transform reports any failure. */
 function feed({ writable }: Transform, bytes: Uint8Array): void {
   const writer = writable.getWriter();
   writer.write(copy(bytes) as Uint8Array<ArrayBuffer>).catch(() => {});
@@ -92,7 +95,7 @@ function readWhole(
     .map((chunks) => concat(chunks));
 }
 
-/** Compress bytes. */
+/** Compress bytes. A runtime that does not support the format gives a `CompressionError`. */
 export const compress = (
   bytes: Uint8Array,
   format: Format,
@@ -106,11 +109,14 @@ export const compress = (
   });
 
 /**
- * Decompress bytes made by `compress` or an equivalent tool.
+ * Decompress bytes that `compress` or a compatible tool produced.
  *
- * @param maxSize - Fail once more than this many bytes have come out, to cap memory against a small
- *   input that decompresses to a lot more. The declared size inside the format is not trusted. Unlimited
- *   by default.
+ * @param options - `maxSize` is the largest accepted output, in bytes. It protects memory against a small input
+ *   that expands to much more data. `decompress` ignores the size that the input declares. Default: no limit.
+ * @returns A `CompressionError` for one of these:
+ *   - data that is not valid in the format, such as a truncated file or a wrong format
+ *   - output larger than `maxSize`
+ *   - a format that the runtime does not support
  */
 export function decompress(
   bytes: Uint8Array,
@@ -134,7 +140,18 @@ export function decompress(
   });
 }
 
-/** Compress a stream of bytes one chunk at a time, for content too large to hold in memory. */
+/**
+ * Compress a stream of bytes one chunk at a time, for content too large to hold in memory.
+ *
+ * Compression starts when you read the returned stream. A failed `Result` from the source ends the stream with
+ * the error of that `Result`. A `ReadableStream` source that breaks ends the stream with a `ReadError`. A failure
+ * of the compression is a `CompressionError`.
+ *
+ * @example
+ * ```ts
+ * return new Response(Compression.compressStream(request.body, "gzip").toReadable());
+ * ```
+ */
 export function compressStream<S extends Source<Uint8Array | Result<Uint8Array, any>>>(
   source: S,
   format: Format,
@@ -151,7 +168,23 @@ export function compressStream<S extends Source<Uint8Array | Result<Uint8Array, 
   );
 }
 
-/** Decompress a stream of bytes one chunk at a time. */
+/**
+ * Decompress a stream of bytes one chunk at a time.
+ *
+ * A bad byte can appear late, so you can receive chunks before the `CompressionError`. Do not commit the data
+ * that you wrote until the stream ends without an error. A failed `Result` from the source ends the stream with
+ * the error of that `Result`. A `ReadableStream` source that breaks ends the stream with a `ReadError`.
+ *
+ * @param options - `maxSize` is the largest accepted total output, in bytes. A larger output ends the stream with
+ *   a `CompressionError`. The stream does not deliver the chunk that passes the limit. Default: no limit.
+ *
+ * @example
+ * ```ts
+ * const lines = Compression.decompressStream(request.body, "gzip", { maxSize: 10_000_000 })
+ *   .decodeText()
+ *   .lines();
+ * ```
+ */
 export function decompressStream<S extends Source<Uint8Array | Result<Uint8Array, any>>>(
   source: S,
   format: Format,
@@ -185,11 +218,12 @@ export function decompressStream<S extends Source<Uint8Array | Result<Uint8Array
 }
 
 /**
- * Pump a source stream into a platform transform and read its output, keeping the source's own error
- * type instead of the plain rejection `pipeThrough` would produce. Writing and reading run at once: a
- * transform that needs several writes before it yields output would otherwise deadlock. Stopping early
- * (the caller closes the generator, as `take` or a cancelled response do) cancels the source read loop
- * below, whose `finally` aborts the writer and unblocks the pump.
+ * Pump a source stream into a platform transform and read the transform output. The function keeps the error
+ * type of the source, which the native `pipeThrough` would lose. It writes and reads at the same time. Otherwise
+ * a transform that needs several writes before its first output would deadlock.
+ *
+ * When the caller stops early, such as with `take` or a cancelled response, the runtime cancels the readable
+ * side. The next write then fails, and the loop that reads the source stops.
  */
 function pipeThrough<E>(
   source: Stream<Uint8Array, E>,

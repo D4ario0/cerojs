@@ -1,8 +1,8 @@
 /**
- * Text to UTF-8 bytes and back.
+ * Convert text to UTF-8 bytes and back.
  *
- * A plain `TextDecoder` never complains. It hides malformed bytes behind U+FFFD, and you save a customer
- * called `Jos�`. Here they are a `Utf8Error`, while you can still ask for the file again.
+ * By default, `TextDecoder` replaces malformed bytes with U+FFFD without an error. You can then save a customer
+ * called `Jos�`. `decode` returns a `Utf8Error` instead, while you can still ask for the file again.
  *
  * @example
  * ```ts
@@ -33,9 +33,10 @@ const bomDecoder = /* @__PURE__ */ new TextDecoder("utf-8", { fatal: true, ignor
 export const encode = (text: string): Uint8Array<ArrayBuffer> => encoder.encode(text);
 
 /**
- * Decode UTF-8 bytes. A leading byte order mark is dropped.
+ * Decode UTF-8 bytes. By default, `decode` removes a leading byte order mark.
  *
- * @param options - `keepBom: true` keeps the mark, for formats where it is data.
+ * @param options - The boolean option `keepBom`. `true` keeps a leading byte order mark in the text, for formats
+ *   where the mark is data. `false`, the default, removes the mark.
  */
 export const decode = (
   bytes: Uint8Array,

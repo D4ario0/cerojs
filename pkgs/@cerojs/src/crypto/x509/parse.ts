@@ -10,7 +10,7 @@ import { fromNode, nativeX509, type NativeX509 } from "./native.ts";
 import { publicKey } from "./public-key.ts";
 import type { Certificate } from "./types.ts";
 
-/** Not a certificate, or one that breaks the rules of DER or of RFC 5280. */
+/** The input is not a certificate, or breaks the rules of DER or of RFC 5280. */
 export class InvalidCertificate
   extends /* @__PURE__ */ TaggedError("InvalidCertificate")<{
     message: string;
@@ -49,7 +49,7 @@ function build(bytes: Uint8Array, native: NativeX509 | undefined): Certificate {
   };
 }
 
-/** `parse` with a chosen `X509Certificate`, or without one. */
+/** `parse` with the given `X509Certificate` class, or with no class. */
 export function parseWith(
   native: NativeX509 | undefined,
   input: Uint8Array | string,
@@ -66,11 +66,15 @@ export function parseWith(
 }
 
 /**
- * Read a certificate, in DER or in PEM with one `CERTIFICATE`. It does not check who signed it, its dates
- * or whether to trust it.
+ * Read a certificate, in DER, or in PEM with exactly one `CERTIFICATE` block. `parse` does not check the
+ * signature, the dates or trust.
  *
- * @param options.native - `true` reads the fields with Node's `X509Certificate` where that has them all, since
- *   26.14. The result is the same. Ours was faster when we measured it, so it is the default.
+ * Invalid input is an `InvalidCertificate`. PEM with no certificate, or with several certificates, is also an
+ * `InvalidCertificate`.
+ *
+ * @param options.native - `false` by default: cerojs reads the fields. It was faster than Node when we measured
+ *   it. With `true`, Node's `X509Certificate` reads the fields where it has all of them (Node 26.14 or later).
+ *   The result is the same.
  */
 export const parse = (
   input: Uint8Array | string,

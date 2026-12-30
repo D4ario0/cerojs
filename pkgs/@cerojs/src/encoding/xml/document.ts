@@ -7,7 +7,7 @@ import { parse, type ParseOptions } from "./parse.ts";
 
 type Kind = "text" | "attribute" | "content" | "element" | "list";
 
-/** One piece of a document: what it is in XML, and the type of its value. */
+/** One part of a document: its kind in XML, such as attribute or list, and the type of its value. */
 export interface Part<Value, K extends Kind = Kind, Optional extends boolean = boolean> {
   // XML names cannot contain "~", so a part is never mistaken for a map of fields.
   readonly "~kind": K;
@@ -49,11 +49,11 @@ export const attribute = (): Part<string, "attribute", false> => part("attribute
 /** The text directly inside the element, when it also has attributes: `<field name="a">this</field>`. */
 export const content = (): Part<string, "content", false> => part("content");
 
-/** A child element with its own parts. */
+/** A child element that has its own parts. */
 export const element = <F extends Fields>(fields: F): Part<FieldValues<F>, "element", false> =>
   part("element", { "~fields": fields });
 
-/** A child element that repeats, any number of times. Pass its parts, or `text()`. */
+/** A child element that repeats zero or more times. Pass the parts of the child element, or `text()`. */
 export function list<F extends Fields>(item: F): Part<FieldValues<F>[], "list", false>;
 export function list<Value>(
   item: Part<Value, "text" | "element", false>,
@@ -62,36 +62,37 @@ export function list(item: Fields | Part<any>): Part<any, "list", false> {
   return part("list", { "~item": "~kind" in item ? (item as Part<any>) : element(item as Fields) });
 }
 
-/** A child element or attribute that may be missing. Its value is `undefined` then. */
+/** Mark a child element or attribute that can be missing. The value of a missing one is `undefined`. */
 export const optional = <Value, K extends "text" | "attribute" | "element">(
   inner: Part<Value, K, false>,
 ): Part<Value, K, true> => ({ ...inner, "~optional": true });
 
-/** A document described with {@link document}. */
+/** A document layout that {@link document} creates. */
 export interface Document<Value> {
   /**
-   * Build the document. Elements come out in the order of the definition, whatever the order of the
-   * value. Write it with `canonical()`. A part that is missing is a `NotWritable`.
+   * Build the root {@link Element}. Child elements follow the order of the definition, not the property order of
+   * `value`. To get text, call `canonical()` on the element. A missing required part gives a `NotWritable`.
    */
   encode(value: Value): Result<Element, NotWritable>;
   /**
-   * Read the document from text, or from an element you already parsed. Elements the definition does
-   * not mention are ignored, prefixes too, and whitespace around text is dropped.
+   * Read the document from text, or from a parsed {@link Element}. `decode` ignores elements that the definition
+   * does not have. It compares element names without prefixes, but attribute names with prefixes. It trims
+   * whitespace around element text, not around attribute values.
    *
-   * @returns `XmlError` if the text is not well-formed, or `SchemaError` with every part that is
-   *   missing or appears more than once.
+   * @returns An `XmlError` if the text is not well-formed. A `SchemaError` for a wrong root element, or for every
+   *   part that is missing or appears more than once.
    */
   decode(input: string | Element, options?: ParseOptions): Result<Value, XmlError | SchemaError>;
 }
 
 /**
- * Describe a document once, to write it and read it. The type of its value comes from the definition,
- * so a misspelled or missing element does not compile.
+ * Describe a document once, to write and read it. TypeScript infers the value type from the definition. A
+ * misspelled or missing property in a value does not compile.
  *
- * Every value is text: the definition is about structure. Validate formats and amounts with `Schema`.
+ * Every value is text: the definition describes only the structure. To validate formats and amounts, use `Schema`.
  *
- * @param name - The root element.
- * @param fields - Its parts, in the order they are written.
+ * @param name - The name of the root element.
+ * @param fields - The parts of the root element, in the order in which `encode` writes them.
  *
  * @example
  * ```ts

@@ -1,8 +1,8 @@
 /**
- * Ask for DNS records over HTTPS, from anywhere that has `fetch`.
+ * Look up DNS records over HTTPS, in any runtime with `fetch`.
  *
- * It speaks the standard format (RFC 8484), so any server that follows it works. It asks Cloudflare unless you
- * say otherwise.
+ * The resolver uses the standard format of RFC 8484, so it works with any server that follows it. It queries
+ * Cloudflare unless you set the `url` option.
  * @module
  */
 
@@ -14,17 +14,17 @@ import type { DomainName } from "../host.ts";
 import type { RecordOf, RecordType, Resolver } from "./index.ts";
 import { decodeAnswer, encodeQuery } from "./wire.ts";
 
-/** Which server to ask, and how. */
+/** The options of the DNS over HTTPS `resolver`. */
 export interface DohOptions {
-  /** Any server of RFC 8484, such as `https://dns.google/dns-query`. Default: `https://cloudflare-dns.com/dns-query`. */
+  /** The URL of an RFC 8484 server, such as `https://dns.google/dns-query`. Default: `https://cloudflare-dns.com/dns-query`. */
   readonly url?: string | URL;
-  /** Such as the key of a private server. */
+  /** Extra request headers, such as the key of a private server. */
   readonly headers?: Readonly<Record<string, string>>;
-  /** For each question, with its retries. Default: 5,000. */
+  /** The time limit of each query in milliseconds, including retries. Default: 5,000. */
   readonly timeoutMs?: number;
-  /** Ask again when the server does not answer. Default: no. */
+  /** Retry when the server does not respond or answers 408, 429, 500, 502, 503 or 504. Default: no retry. */
   readonly retry?: Retry;
-  /** What to send with. Default: the global `fetch`. */
+  /** The function that sends the request. Default: the global `fetch`. */
   readonly fetch?: HttpOptions["fetch"];
 }
 
@@ -36,7 +36,9 @@ const CODES: Record<number, string> = {
 };
 
 /**
- * Ask over HTTPS (RFC 8484). It only needs `fetch`, so it runs anywhere.
+ * A `Resolver` that uses DNS over HTTPS (RFC 8484). It needs only `fetch`, so it runs anywhere, and it has no cache.
+ *
+ * A `DnsError` is `temporary` after no response, a timeout, HTTP 429 or 5xx, or the DNS server failure code.
  *
  * ```ts
  * import { resolver } from "cerojs/net/dns/doh";

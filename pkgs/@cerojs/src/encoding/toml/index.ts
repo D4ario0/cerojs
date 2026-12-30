@@ -1,12 +1,12 @@
 /**
  * Read and write TOML, for configuration files.
  *
- * A configuration file is input too. Someone writes it by hand, and a port that says `"8080"` should stop the
- * deploy, not turn up in production. `decode` reads the file and checks it with your schema. A document is
- * always an object.
+ * A configuration file is also input, because a person writes it by hand. A port written as the string `"8080"`
+ * should stop the deployment, not reach production. `decode` reads the text and validates it with your schema. A
+ * TOML document is always an object.
  *
- * A date with an offset, such as `2026-10-21T10:30:00-05:00`, becomes a `Date`. Local dates and times do not
- * say which moment they are, so they stay text: `"2026-10-21"`.
+ * A date-time with an offset, such as `2026-10-21T10:30:00-05:00`, becomes a `Date`. A local date, time or
+ * date-time does not identify one instant, so it stays a string, such as `"2026-10-21"`.
  *
  * @example
  * ```ts
@@ -37,8 +37,8 @@ import { printToml } from "./printer.ts";
 export { TomlError };
 
 /**
- * Read a TOML 1.1 document. The values are `unknown`: use {@link decode} to validate them in the same
- * step. An integer too large for a JavaScript number fails instead of being rounded.
+ * Read a TOML 1.1 document. The values are `unknown`. To validate them in the same call, use {@link decode}. An
+ * integer outside the safe integer range of JavaScript gives a `TomlError`. `parse` does not round it.
  */
 export const parse = (text: string): Result<Record<string, unknown>, TomlError> =>
   Result.try(
@@ -46,7 +46,7 @@ export const parse = (text: string): Result<Record<string, unknown>, TomlError> 
     (cause: unknown) =>
       TomlError.is(cause)
         ? cause
-        : // Such as nesting deeper than the stack.
+        : // An unexpected exception, such as a stack overflow from deep nesting.
           TomlError.make({
             message: `Could not read it: ${messageOf(cause)}`,
             line: 0,
@@ -55,7 +55,10 @@ export const parse = (text: string): Result<Record<string, unknown>, TomlError> 
           }),
   );
 
-/** Read a document and validate it with a synchronous Standard Schema. */
+/**
+ * Read a document and validate it with a synchronous Standard Schema. Text that is not TOML is a `TomlError`,
+ * with the line and column. A document with the wrong shape, or an asynchronous schema, gives a `SchemaError`.
+ */
 export const decode = <S extends StandardSchemaV1>(
   schema: S,
   text: string,
@@ -65,9 +68,16 @@ export const decode = <S extends StandardSchemaV1>(
 };
 
 /**
- * Write an object as a document. `undefined` properties are left out, and `toJSON` is applied, except to
- * a `Date`. Inside each table, plain values come before nested tables, as TOML requires.
- * `null`, a cycle, a `BigInt`, a function and a symbol have no TOML form.
+ * Write an object as a TOML document. `stringify` omits `undefined` properties. It applies `toJSON` methods, but
+ * not to a `Date`. Inside each table, it writes plain values before nested tables, as TOML requires.
+ *
+ * These values give a `NotWritable`:
+ *
+ * - `null`, a cycle, a `BigInt`, a function or a symbol
+ * - `undefined` inside an array
+ * - an invalid `Date`
+ * - a class instance without `toJSON`, except a `Date`
+ * - a whole value that is not a plain object
  */
 export const stringify = (value: object): Result<string, NotWritable> =>
   writing("TOML", () => printToml(value));

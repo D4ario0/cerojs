@@ -1,19 +1,19 @@
 /**
- * What Effect logs, in your logger.
+ * Send the logs of Effect to your `Logger`.
  *
- * For an app that has both, or that is moving from one to the other: the lines of `Effect.log` come out with
- * the same shape, the same sinks and the same `redact` as the rest.
+ * Use it in an app that has both loggers, or that moves from one to the other. `Effect.log` records then use the
+ * same format, sinks and `redact` as your other records.
  * @module
  */
 
 import { isError } from "../../_internal/errors.ts";
 import type { Fields, Logger } from "../logger.ts";
 
-/** The part of what Effect gives a logger that the adapter uses. */
+/** The part of the Effect logger options that the adapter uses. */
 export interface EffectLogOptions {
   readonly message: unknown;
   readonly logLevel: string;
-  /** From the `Clock` of Effect, as the start of a span is. */
+  /** The time of the log call, from the `Clock` of Effect. Span start times use the same clock. */
   readonly date: Date;
   readonly cause: {
     readonly reasons: readonly {
@@ -25,7 +25,7 @@ export interface EffectLogOptions {
   readonly fiber: { getRef(reference: any): any };
 }
 
-/** The modules of your own copy of Effect: `import { Logger, References } from "effect"`. */
+/** The `Logger` and `References` modules of your copy of Effect: `import { Logger, References } from "effect"`. */
 export interface EffectModules<EffectLogger> {
   readonly Logger: { make(log: (options: EffectLogOptions) => void): EffectLogger };
   readonly References: {
@@ -44,11 +44,21 @@ const LEVELS = {
 } as const;
 
 /**
- * A logger for Effect 4, to give to its `Logger.layer`. Annotations become fields, spans go to `spans` in
- * milliseconds, and the failure of a cause goes to `error`. If it has more than one, the others go to
- * `otherErrors`. What else you pass to `Effect.log` goes to `args`.
+ * A logger for Effect 4, to pass to `Logger.layer` of Effect. It maps the input as follows:
  *
- * Effect drops what is below its own `References.MinimumLogLevel`, `Info` by default, before it gets here.
+ * | From Effect | In the record |
+ * | --- | --- |
+ * | First argument, if a string | `message` |
+ * | Annotations | fields |
+ * | Spans | `spans`, in milliseconds |
+ * | First failure or defect of the cause | `error` |
+ * | Other failures and defects | `otherErrors` |
+ * | Interruption | `interrupted: true` |
+ * | Other `Effect.log` arguments | `args` |
+ *
+ * If the cause has no failure or defect, the first error among the arguments goes to `error`.
+ *
+ * Effect drops records below its own `References.MinimumLogLevel`, `Info` by default, before the adapter gets them.
  *
  * ```ts
  * import { Effect, Logger, References } from "effect";

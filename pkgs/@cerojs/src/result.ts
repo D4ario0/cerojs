@@ -1,7 +1,7 @@
 /**
- * What a function that can fail gives back, how to make one, and how to get the value or the error out.
+ * The `Result` type, which a function that can fail returns, and how to make and read a result.
  *
- * This page is the reference. For why it exists, start with [the Result type](/cerojs/docs/result).
+ * This page is the reference. To learn why `Result` exists, start with [the Result type](/cerojs/docs/result).
  *
  * ## Make one
  *
@@ -18,9 +18,9 @@
  * }); // (quantity: number, left: number) => Result<number, OutOfStock>
  * ```
  *
- * {@link Result.fn} puts the errors of every `return` in one type. Without it TypeScript lists each `return` apart,
- * `Result.Error<OutOfStock> | Result.Ok<number>`, unless you write the return type yourself. It is the same type,
- * and harder to read.
+ * {@link Result.fn} puts the errors of every `return` in one `Result` type. Without `Result.fn`, TypeScript lists each
+ * `return` apart, such as `Result.Error<OutOfStock> | Result.Ok<number>`, unless you write the return type. Both
+ * types mean the same, but the list is harder to read.
  *
  * | You have | Write |
  * | --- | --- |
@@ -30,8 +30,8 @@
  * | Code that throws, or a promise that rejects | {@link Result.try} |
  * | A promise that already holds a result | {@link Result.fromAsync} |
  *
- * An error can be any value except `undefined`, which is how a result knows that it is a success. A
- * `TaggedError` is the best choice, since `match` can ask for it by name.
+ * An error can be any value except `undefined`. A result with an `undefined` error is a success. Prefer a
+ * `TaggedError`, because `match` has a case for each error name.
  *
  * ## Get the value out
  *
@@ -50,16 +50,16 @@
  * | You want | Use | On a failure |
  * | --- | --- | --- |
  * | An answer for every case | {@link result.match} | Runs the case of that error |
- * | To check and go on | `if (!result.ok) return result` | Returns it to your caller |
+ * | To check and go on | `if (!result.ok) return result` | Returns the failed result to your caller |
  * | The value, or a fixed one | {@link result.getOrDefault} | Gives the default |
- * | The value, or one made from the error | {@link result.getOrElse} | Calls your function |
+ * | The value, or one made from the error | {@link result.getOrElse} | Calls your function with the error |
  * | The value or `null` | {@link result.getOrNull} | Gives `null` |
  * | The value, in a script or a test | {@link result.getOrThrow} | Throws the error |
  *
  * ## Write several steps
  *
  * Give {@link Result.fn} a generator, and `yield*` takes the value out of each step. The first step that fails
- * ends the function, and its failure is what the function returns:
+ * ends the function, and the function returns the failure of that step:
  *
  * ```ts
  * import { Result, TaggedError } from "cerojs";
@@ -79,22 +79,22 @@
  * - **Asynchronous steps** need `async function*`. The function then returns an `AsyncResult`, and `yield*` waits
  *   for each step, so there is no `await` before a function that returns one.
  * - **`finally` blocks run** when a step fails, so you can release what you opened.
- * - **Exceptions are not failures.** One thrown in the body goes through, as in any function.
+ * - **Exceptions are not failures.** An exception thrown in the body reaches the caller, as in any function.
  *
  * To run steps once, in place, use {@link Result.gen}.
  *
- * ## Change it on the way
+ * ## Change a result
  *
- * Each method returns a new result, and skips your function when it does not apply:
+ * Each method returns a result. It skips your function when the result is not the kind in the "Runs on" column:
  *
  * | Method | Runs on | Your function returns | You get |
  * | --- | --- | --- | --- |
- * | {@link result.map} | Success | A new value | A success with it |
- * | {@link result.flatMap} | Success | Another result | That result |
+ * | {@link result.map} | Success | A new value | A success with the new value |
+ * | {@link result.flatMap} | Success | Another result | The result from your function |
  * | {@link result.filterOrFail} | Success | Whether to keep the value | The same success, or your error |
  * | {@link result.tap} | Success | Nothing, or a check that can fail | The same result, or the failure of the check |
- * | {@link result.mapError} | Failure | A new error | A failure with it |
- * | {@link result.recover} | Failure | A value, or another result | A success, or that result |
+ * | {@link result.mapError} | Failure | A new error | A failure with the new error |
+ * | {@link result.recover} | Failure | A value, or another result | A success, or the result from your function |
  * | {@link result.tapError} | Failure | Nothing | The same failure |
  *
  * ```ts
@@ -107,12 +107,12 @@
  *     .recover((error) => (error === "TooMuch" ? 0.5 : 0)); // Result<number, never>
  * ```
  *
- * None of them catches what your function throws. Only {@link Result.try} does.
+ * None of these methods catches an exception from your function. Only {@link Result.try} catches exceptions.
  *
  * ## Do several at once
  *
- * {@link Result.all} takes a list and gives every value, or the first failure in the order of the list. Call the
- * functions inside the list, so that they start together:
+ * {@link Result.all} takes a list of results and gives every value, or the first failure in list order. Call the
+ * functions inside the list, so that all calls start together:
  *
  * ```ts
  * import { Result, type AsyncResult } from "cerojs";
@@ -126,12 +126,12 @@
  * }); // (id: number) => AsyncResult<{ user, orders }, "NoUser" | "Offline">
  * ```
  *
- * It waits for all of them, even after one fails.
+ * `Result.all` waits for every item in the list, even after one item gives a failed result.
  *
  * ## Send it to another Worker
  *
- * A `Result` is a class, and RPC carries data. Turn it into a plain object with {@link Result.serialize} where it
- * leaves, and back with {@link Result.deserialize} where it arrives.
+ * A `Result` is a class instance, and RPC carries only data. The sender turns the result into a plain object with
+ * {@link Result.serialize}. The receiver turns the object back into a result with {@link Result.deserialize}.
  *
  * @module
  */
@@ -242,10 +242,10 @@ type Error<Err> = [Err] extends [never] ? never : Result.Error<Err>;
 export type Result<Value, Err> = Ok<Value> | Error<Err>;
 
 /**
- * What a function that can fail gives back: its value, or an error with a name.
+ * The functions that make and combine results. A result holds a value or an error.
  *
- * TypeScript checks what a function returns, and says nothing about what it throws. So a failure that is
- * returned is one that nobody can forget, and the list of them writes itself: each step adds its own.
+ * TypeScript checks what a function returns, but not what it throws. So the compiler sees each failure that a
+ * function returns. Each step adds its errors to the error type.
  *
  * @example
  * ```ts

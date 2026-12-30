@@ -72,8 +72,8 @@ export const ALPHANUMERIC = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
 /**
  * Alignment pattern center coordinates for a version (ISO/IEC 18004:2024
  * Annex E). Exported for custom-design renderers (qrbtf-style module
- * classification): every alignment pattern is centered on (cx, cy) for each
- * pair from this list, except where it would overlap a finder pattern.
+ * classification). Each pair (cx, cy) from this list is the center of an
+ * alignment pattern, except where that pattern would overlap a finder pattern.
  * Coordinates are borderless-symbol module indices.
  */
 export function alignmentPatterns(ver: number): number[] {

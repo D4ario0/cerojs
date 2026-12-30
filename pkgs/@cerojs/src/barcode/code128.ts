@@ -16,9 +16,9 @@ const STOP = [2, 3, 3, 1, 1, 1, 2];
 const SETS = ["A", "B", "C"] as const;
 type Set = (typeof SETS)[number];
 
-/** Symbol value of the code that switches to a set. The current set's own slot is another function. */
+/** The symbol value that switches to each set. Inside that set, the same value has another function. */
 const LATCH: Record<Set, number> = { A: 101, B: 100, C: 99 };
-/** In sets A and B: take one symbol from the other one. */
+/** In set A or B: read one symbol from the other set of the two. */
 const SHIFT = 98;
 const START: Record<Set, number> = { A: 103, B: 104, C: 105 };
 
@@ -29,7 +29,7 @@ const single = (set: Set, code: number): number | undefined => {
   return undefined;
 };
 
-/** One way to go on from a position: the symbols to write, the characters they cover, the set after them. */
+/** One way to continue from a position: the symbols to write, the characters covered, and the next set. */
 interface Step {
   readonly symbols: readonly number[];
   readonly length: number;
@@ -90,7 +90,7 @@ function encode(value: string): Result<Encoded, InvalidBarcode> {
     steps[i] = { A: from("A"), B: from("B"), C: from("C") };
   }
 
-  // B first, so that text any set could start with uses the most common one.
+  // B first, so that on equal cost the code starts in B, the most common set.
   let set = (["B", "A", "C"] as const).reduce((best, next) =>
     costAt(0, next) < costAt(0, best) ? next : best,
   );
@@ -109,11 +109,14 @@ function encode(value: string): Result<Encoded, InvalidBarcode> {
 }
 
 /**
- * The barcode for any ASCII text, such as serial numbers, tickets and shipping labels. It uses the fewest
- * bars the text allows. GS1-128 is not supported.
+ * A Code 128 barcode for any ASCII text, such as serial numbers, tickets and shipping labels. It uses the fewest
+ * symbols for the text. `Code128` cannot encode GS1-128.
  */
 export class Code128 extends Linear {
-  /** Encode ASCII text, control characters included. */
+  /**
+   * Encode ASCII text, control characters included. Empty text, or text with other characters such as `é`, is an
+   * `InvalidBarcode`.
+   */
   static encode(text: string): Result<Code128, InvalidBarcode> {
     return encode(text).map((encoded) => {
       const modules = encoded.widths.reduce((sum, width) => sum + width, 0);

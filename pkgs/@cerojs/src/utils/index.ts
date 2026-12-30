@@ -1,9 +1,8 @@
 /**
  * Helpers for everyday values, one module per type or job.
  *
- * They are the functions that every project has in a `utils.ts`, each with a small mistake of its own. They
- * add what JavaScript lacks and leave out what it already does: there is no `Str.trim`, because there is
- * `text.trim()`.
+ * Many projects write these functions again in a `utils.ts`, often with small bugs. These modules add only what
+ * JavaScript lacks. For example, there is no `Str.trim`, because JavaScript has `text.trim()`.
  * @module
  */
 

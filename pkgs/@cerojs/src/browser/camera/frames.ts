@@ -2,8 +2,8 @@ import { Result } from "../../result.ts";
 import { TaggedError } from "../../tagged-error.ts";
 
 /**
- * The options make no sense, there is no canvas, or the browser does not give the pixels, as those of a video of
- * another site.
+ * An option is invalid, the browser gives no canvas, or the browser refuses to give the pixels, such as for a video
+ * from another site.
  */
 export class FramesError
   extends /* @__PURE__ */ TaggedError("FramesError")<{
@@ -11,7 +11,7 @@ export class FramesError
     cause?: unknown;
   }> {}
 
-/** A part of the picture, in fractions of its size: `{ x: 0, y: 0.4, width: 1, height: 0.2 }` is a strip across it. */
+/** A part of the picture, in fractions of its size. `{ x: 0, y: 0.4, width: 1, height: 0.2 }` is a horizontal strip. */
 export interface Region {
   readonly x: number;
   readonly y: number;
@@ -20,13 +20,13 @@ export interface Region {
 }
 
 export interface FramesOptions {
-  /** Ends the loop, also while it waits for a picture. */
+  /** Abort to end the loop, also while the loop waits for a picture. */
   readonly signal?: AbortSignal;
-  /** At most this many each second. Default: every picture of the video. */
+  /** The maximum number of pictures per second, more than 0. Default: every picture of the video. */
   readonly perSecond?: number;
-  /** What to take of the picture: `"center"` is a square of two thirds of its shorter side. Default: all of it. */
+  /** The part to read. `"center"` is a centered square, two thirds of the shorter side. Default: the whole picture. */
   readonly region?: "center" | Region;
-  /** Make it smaller, if it is larger, so that its longer side has this many pixels. */
+  /** The maximum length of the longer side in pixels, 1 or more. `frames` shrinks larger pictures. No default limit. */
   readonly maxSide?: number;
 }
 
@@ -53,7 +53,7 @@ function cut(
   ];
 }
 
-/** Wait for the next picture. Browsers give none while the page is hidden. `false` if the signal ended it. */
+/** Wait for the next picture. A hidden page gets no pictures. Resolves to `false` if the signal aborted. */
 const nextPicture = (video: HTMLVideoElement, signal: AbortSignal | undefined): Promise<boolean> =>
   new Promise((resolve) => {
     if (signal?.aborted) return resolve(false);
@@ -72,11 +72,12 @@ const nextPicture = (video: HTMLVideoElement, signal: AbortSignal | undefined): 
   });
 
 /**
- * The pixels of a video while it plays, one picture after another. It takes the next one when you ask for it,
- * so slow work skips pictures instead of piling them up. It waits while the video is stopped or the page is
- * hidden, and `signal` ends it.
+ * The pixels of a playing video, one picture at a time. `frames` takes the next picture when you ask for it, so slow
+ * processing skips pictures instead of queueing them. `frames` waits while the page is hidden. With
+ * `requestVideoFrameCallback`, it also waits while the video does not play. Abort `signal` to end the loop.
  *
- * Each picture is a `Result`, as when you read a `Stream` with `for await`. A failure is the last one.
+ * Each item is a `Result`, as with `for await` on a `Stream`. A failed result is the last item. Its error is a
+ * `FramesError`, for invalid options such as `perSecond: 0`, or for pixels that the browser refuses.
  *
  * @example
  * ```ts
@@ -136,7 +137,7 @@ async function* pictures(
       Math.max(1, Math.round(width * scale)),
       Math.max(1, Math.round(height * scale)),
     ];
-    // A new size also clears the canvas, and a phone that is turned changes it.
+    // Setting a size clears the canvas. The size changes when the user rotates the phone.
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
     // The edges of a code stay sharp.

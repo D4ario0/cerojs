@@ -25,7 +25,7 @@ export const ZIP64_SENTINEL_16 = 0xffff;
 /** True when every UTF-16 code unit is ASCII: surrogate pairs for non-ASCII code points never are. */
 export const isAscii = (text: string): boolean => /^[\x00-\x7f]*$/.test(text);
 
-/** Why `path` cannot be a ZIP entry, without the `seen` check, or `undefined` when it is fine. */
+/** The reason why `path` is invalid for a ZIP entry, or `undefined` for a valid path. Does not check repeats. */
 export function invalidPathReason(path: string): string | undefined {
   if (path.length === 0) return "empty path";
   if (path.includes("\\")) return "path has a backslash";
@@ -72,7 +72,7 @@ export function extendedTimestampExtra(date: Date): Uint8Array {
   return bytes;
 }
 
-/** The modification time from an extended timestamp extra field, when flag bit 0 is set. */
+/** The modification time from an extended timestamp extra field, when flag bit 0 is 1. */
 export function readExtendedTimestamp(extra: Uint8Array): Date | undefined {
   for (const field of extraFields(extra)) {
     if (field.id !== EXTENDED_TIMESTAMP_ID || field.data.length < 5) continue;

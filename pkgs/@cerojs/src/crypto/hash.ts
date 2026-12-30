@@ -1,11 +1,11 @@
 /**
- * SHA-2 digests, and SHA-1 for formats that still ask for it.
+ * SHA-2 digests, and SHA-1 for formats that still require it.
  *
- * Two files with the same digest are the same file. That is enough to give an upload its name, skip one you
- * already have, or notice a change.
+ * You can treat two files with the same SHA-256 digest as the same file. So you can use the digest to name an
+ * upload, to skip a file that you already have, or to detect a change.
  *
- * A digest proves nothing about who made it: use `Mac` when both sides share a key, and `Signature` when they
- * do not. Do not store passwords with it: a digest is fast to guess.
+ * A digest does not prove who made the data. Use `Mac` when both sides share a key, and `Signature` when they
+ * do not. Do not store passwords as digests: an attacker can try guesses very fast.
  *
  * @example
  * ```ts
@@ -23,7 +23,7 @@ import { Result, type AsyncResult } from "../result.ts";
 import type { CryptoError } from "./errors.ts";
 import * as WebCrypto from "./web-crypto.ts";
 
-/** The SHA-2 family. SHA-1 is apart, in {@link sha1}. */
+/** The SHA-2 digests. For SHA-1, use {@link sha1}. */
 export type Algorithm = HashAlgorithm;
 
 const hash = (
@@ -37,7 +37,7 @@ const hash = (
     return bytes(yield* run(operation, () => subtle.digest(algorithm, input(data))));
   });
 
-/** The digest of bytes, or of the UTF-8 bytes of a string. */
+/** The SHA-2 digest of bytes, or of the UTF-8 bytes of a string. SHA-256 by default. */
 export const digest = (
   data: string | Uint8Array,
   algorithm: Algorithm = "SHA-256",
@@ -49,8 +49,8 @@ export const digest = (
   });
 
 /**
- * A SHA-1 digest, for formats that require it, such as XML signatures and Git. Two inputs with the same
- * digest can be made on purpose, so do not choose it for anything new.
+ * A SHA-1 digest, for formats that require it, such as XML signatures and Git. An attacker can make two inputs
+ * with the same SHA-1 digest, so do not use SHA-1 for anything new.
  */
 export const sha1 = (
   data: string | Uint8Array,

@@ -33,7 +33,10 @@ function hash(element: Element): HashName | undefined {
   return lookup(HASHES, oid(id!));
 }
 
-/** `undefined` when they name something unsupported. What they leave out has the defaults of RFC 4055. */
+/**
+ * `undefined` when the parameters name an unsupported algorithm. A missing field gets its default from RFC
+ * 4055.
+ */
 export function pss(element: Element): PssParameters | undefined {
   let digest: HashName | undefined = "SHA-1";
   let mgfHash: HashName | undefined = "SHA-1";

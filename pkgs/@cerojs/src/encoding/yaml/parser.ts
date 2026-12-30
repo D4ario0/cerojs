@@ -21,11 +21,11 @@
 import { Result } from "../../result.ts";
 import { TaggedError } from "../../tagged-error.ts";
 
-/** The text is not valid YAML, or uses a part of it that is not supported. */
+/** The text is not valid YAML, uses an unsupported YAML feature, or exceeds a limit of the parser. */
 export class YamlError
   extends /* @__PURE__ */ TaggedError("YamlError")<{
     message: string;
-    /** Line of the problem, from 1. */
+    /** The line of the problem, counted from 1. */
     line: number;
   }> {}
 
@@ -1036,7 +1036,7 @@ class YamlParser {
     this.documentEnd = lines.length;
   }
 
-  /** The line being read. */
+  /** The number of the line that the parser is reading. */
   get lineNumber(): number {
     return this.lines[Math.max(0, Math.min(this.index, this.lines.length) - 1)]?.number ?? 1;
   }

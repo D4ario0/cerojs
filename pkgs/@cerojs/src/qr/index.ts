@@ -1,13 +1,13 @@
 /**
  * Write QR codes, draw them as SVG, PNG or text for a terminal, and read them from the pixels of an image.
  *
- * Many sites that make QR codes put their own address in the middle, so the day they close, what you printed
- * stops working. Here the code has your text and nothing else, and it is made in your server or in the page.
+ * Many QR code sites encode their own URL, which redirects to yours. When such a site closes, your printed codes
+ * stop working. `Qr.encode` stores only your text, and your server or page creates the code.
  *
- * `Qr.encode` takes the text, and `render` a renderer, which decides how the code looks: `svg`, `png`,
- * `terminal` or your own {@link Renderer}. An app ships only the ones it uses.
+ * `Qr.encode` takes the text. `qr.render` takes a renderer, which decides the look: `svg`, `png`, `terminal` or
+ * your own {@link Renderer}. A bundle includes only the renderers that the app uses.
  *
- * The encoder and the reader are ported from [`qr`](https://github.com/paulmillr/qr), by Paul Miller.
+ * We ported the encoder and the reader from [`qr`](https://github.com/paulmillr/qr), by Paul Miller.
  *
  * @example
  * ```ts
@@ -18,8 +18,8 @@
  * yield* qr.render(png({ scale: 8 })); // Uint8Array, or InvalidDrawing
  * ```
  *
- * `qrReader` is made of WebAssembly. Loading it is asynchronous, and reading is not. An app that only writes
- * codes does not ship it.
+ * The reader from `qrReader` is WebAssembly. Loading the reader is asynchronous, and `read` is synchronous. An app
+ * that only creates codes does not bundle the reader.
  *
  * @example
  * ```ts
@@ -29,7 +29,7 @@
  * const text = yield* reader.read(context.getImageData(0, 0, width, height)); // CodeNotFound, ImageTooLarge, InvalidImage
  * ```
  *
- * @example Cloudflare Workers only take WebAssembly that is already compiled
+ * @example Cloudflare Workers accept only precompiled WebAssembly
  * ```ts
  * import module from "cerojs/qr/reader.wasm";
  *

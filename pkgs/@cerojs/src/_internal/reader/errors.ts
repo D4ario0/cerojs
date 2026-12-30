@@ -1,23 +1,29 @@
 import { TaggedError } from "../../tagged-error.ts";
 
-/** There is no code of this kind in the image, or it cannot be read. With a camera, try the next frame. */
+/**
+ * `read` found no code of its kind in the image, or could not decode the code. With a camera, try the next
+ * frame.
+ */
 export class CodeNotFound
   extends /* @__PURE__ */ TaggedError("CodeNotFound")<{ message: string }> {}
 
-/** The image has a side of more than 4,096 pixels, or does not fit in memory. Make it smaller first. */
+/**
+ * `read` cannot take the image: a side has more than 4,096 pixels, or the WebAssembly memory cannot grow to hold
+ * the image. Make the image smaller.
+ */
 export class ImageTooLarge
   extends /* @__PURE__ */ TaggedError("ImageTooLarge")<{ message: string }> {}
 
 /**
- * The image or the options make no sense: the data is not 3 or 4 bytes for each pixel of `width` by `height`, or
- * the `effort` is less than 1.
+ * `read` got a bad image or bad options. `width` and `height` must be whole numbers above 0. `data` must have 3
+ * or 4 bytes for each pixel. For a QR reader, `effort` must be 1 or more, and `timeoutMs` 0 or more.
  */
 export class InvalidImage
   extends /* @__PURE__ */ TaggedError("InvalidImage")<{ message: string; cause: unknown }> {}
 
 /**
- * The reader is WebAssembly, and this runtime does not compile it. In Cloudflare Workers, pass the `module`.
- * In a page, its content security policy needs `wasm-unsafe-eval`.
+ * The runtime could not compile or start the WebAssembly of the reader. In Cloudflare Workers, pass the compiled
+ * module in the `module` option. In a web page, the Content Security Policy must allow `wasm-unsafe-eval`.
  */
 export class ReaderUnavailable
   extends /* @__PURE__ */ TaggedError("ReaderUnavailable")<{

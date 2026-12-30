@@ -3,8 +3,10 @@ import { Result } from "../../result.ts";
 import { CodeNotFound, ImageTooLarge, InvalidImage, ReaderUnavailable } from "./errors.ts";
 
 /**
- * Row by row from the top left, with 4 bytes for each pixel, red, green, blue and alpha, or 3 without alpha.
- * An `ImageData` is one. Transparency is ignored.
+ * The pixels of an image. `data` lists the pixels row by row from the top left. Each pixel is 4 bytes (red,
+ * green, blue, alpha) or 3 bytes (red, green, blue).
+ *
+ * An `ImageData` fits this type. The reader ignores alpha.
  */
 export interface Image {
   readonly width: number;
@@ -23,7 +25,11 @@ export interface Reader<Options = undefined> {
 
 /** How to get the WebAssembly of a reader. */
 export interface LoadOptions {
-  /** The compiled `.wasm` of this reader, for Cloudflare Workers, which do not compile it themselves. */
+  /**
+   * The compiled `.wasm` file of this reader, such as the import of `cerojs/qr/reader.wasm` for `qrReader`.
+   * Cloudflare Workers need `module`, because they do not compile WebAssembly at runtime. Elsewhere, omit
+   * `module`: the reader compiles its own copy.
+   */
   readonly module?: WebAssembly.Module;
 }
 
@@ -39,7 +45,7 @@ export interface Exports {
 export type Load<E extends Exports> = (module?: WebAssembly.Module) => Promise<E>;
 
 /**
- * Compile a module once. What is kept is the finished one, not the promise: in Workers a request cannot wait
+ * Compile a module once. The cache keeps the finished one, not the promise: in Workers a request cannot wait
  * for the promise of another. Reading never awaits, so readers can share it.
  */
 export function wasm<E extends Exports>(base64: string): Load<E> {

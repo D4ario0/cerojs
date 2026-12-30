@@ -1,14 +1,14 @@
 /**
- * What JavaScript numbers lack: strict parsing, decimal rounding that gives the result you would write by
- * hand, and amounts kept as integers, such as cents.
+ * Number functions that JavaScript lacks: strict parsing, decimal rounding as done by hand, and integer amounts
+ * such as cents.
  *
- * In JavaScript `0.1 + 0.2` is `0.30000000000000004`, an empty field is the number 0, and 1.005 rounds to 1.
- * On an invoice, each of those is a wrong total. Read the amount with `parseFixed`, work in cents, and write
- * it with `formatFixed`.
+ * In JavaScript, `0.1 + 0.2` is `0.30000000000000004`, `Number("")` is 0, and `Math.round(1.005 * 100) / 100` is 1.
+ * On an invoice, each of these gives a wrong total. Read an amount with `parseFixed`, calculate in cents, and
+ * write the amount with `formatFixed`.
  *
- * A function that needs a certain number, such as a divisor that is not 0, checks it and returns a `Result`
- * with a `NumError`. It also fails when the answer is too large. The functions that have an answer for every
- * number return it as it is: the predicates, `compare`, `clamp` and the totals.
+ * A function with a restricted argument, such as a nonzero divisor, checks the argument and returns a `Result`.
+ * An invalid argument, or a result that is too large, is a `NumError`. The predicates, `compare`, `clamp`, `sum`,
+ * `sumBy`, `average` and `median` return plain values.
  *
  * @example
  * ```ts
@@ -27,10 +27,10 @@ import * as Decimal from "../_internal/decimal.ts";
 import { Result } from "../result.ts";
 import { TaggedError } from "../tagged-error.ts";
 
-/** The text is not a number in the expected format, an argument makes no sense, or the answer is too large. */
+/** The text is not a number in the expected format, an argument is invalid, or the result is too large. */
 export class NumError
   extends /* @__PURE__ */ TaggedError("NumError")<{
-    /** The text or the number that was refused. */
+    /** The rejected text or number. For a result that is too large, one of the arguments. */
     input: string | number;
     message: string;
   }> {}
@@ -52,34 +52,34 @@ const finite = (input: number, value: number): Result<number, NumError> =>
 // -- predicates ---------------------------------------------------------------------------------------
 // They return a boolean and not `value is number`, which would make a number `never` in the `else`.
 
-/** Whether it is a whole number that is exact, a safe integer. `1.0` is one, as it is the same number as `1`. */
+/** Whether `value` is a safe integer. `1.0` is a safe integer, because JavaScript treats it the same as `1`. */
 export const isInt = (value: number): boolean => Number.isSafeInteger(value);
 
-/** Whether it is finite, with decimals or without. `NaN` and `Infinity` are not, here and in the ones below. */
+/** Whether `value` is finite, with or without decimals. It is `false` for `NaN`, `Infinity` and `-Infinity`. */
 export const isFloat = (value: number): boolean => Number.isFinite(value);
 
-/** Whether it is 0. */
+/** Whether `value` is 0. */
 export const isZero = (value: number): boolean => value === 0;
 
-/** Whether it is finite and not 0. */
+/** Whether `value` is finite and not 0. */
 export const isNonZero = (value: number): boolean => isFloat(value) && value !== 0;
 
-/** Whether it is finite and more than 0. */
+/** Whether `value` is finite and more than 0. */
 export const isPositive = (value: number): boolean => isFloat(value) && value > 0;
 
-/** Whether it is finite and less than 0. */
+/** Whether `value` is finite and less than 0. */
 export const isNegative = (value: number): boolean => isFloat(value) && value < 0;
 
-/** Whether it is finite and 0 or more. */
+/** Whether `value` is finite and 0 or more. */
 export const isNotNegative = (value: number): boolean => isFloat(value) && value >= 0;
 
-/** Whether it is a safe integer of 0 or more, as a count or an index is. 0 is natural here, as in ISO 80000-2. */
+/** Whether `value` is a safe integer of 0 or more, such as a count or an index. 0 is natural, as in ISO 80000-2. */
 export const isNatural = (value: number): boolean => isInt(value) && value >= 0;
 
-/** Whether it is a safe integer that 2 divides. 0 is even. */
+/** Whether `value` is a safe integer divisible by 2. 0 is even. */
 export const isEven = (value: number): boolean => isInt(value) && value % 2 === 0;
 
-/** Whether it is a safe integer that 2 does not divide. `-3` is odd, where `-3 % 2 === 1` is `false`. */
+/** Whether `value` is a safe integer not divisible by 2. `-3` is odd, although `-3 % 2 === 1` is `false`. */
 export const isOdd = (value: number): boolean => isInt(value) && value % 2 !== 0;
 
 /** Whether `min <= value <= max`. */
@@ -88,7 +88,7 @@ export const isBetween = (value: number, { min, max }: { min: number; max: numbe
 
 /**
  * Whether `value` is a multiple of `step`: `isMultipleOf(0.3, 0.1)` is `true`, where `0.3 % 0.1` is not 0.
- * With a step of 0, or a number that is not finite, it is `false`.
+ * It returns `false` when `step` is 0, or when `value` or `step` is not finite.
  */
 export const isMultipleOf = (value: number, step: number): boolean =>
   isFloat(value) && isNonZero(step) && Decimal.modulo(value, Math.abs(step)) === 0;
@@ -96,7 +96,7 @@ export const isMultipleOf = (value: number, step: number): boolean =>
 // Miller-Rabin with these bases has no false primes below 3.8e18, far above the safe integers.
 const BASES = [2, 3, 5, 7, 11, 13, 17, 19, 23];
 
-/** Whether it is a prime number. Exact for every safe integer, and `false` for any other number. */
+/** Whether `value` is a prime number. Exact for every safe integer, and `false` for any other number. */
 export function isPrime(value: number): boolean {
   if (!isInt(value) || value < 2) return false;
   for (const base of BASES) if (value % base === 0) return value === base;
@@ -123,8 +123,8 @@ export function isPrime(value: number): boolean {
 // -- reading ------------------------------------------------------------------------------------------
 
 /**
- * Read a decimal number, with an optional sign and exponent. The whole text has to be the number:
- * `""`, `" 1"`, `"12px"`, `"0xff"` and `"Infinity"` fail, where `Number` or `parseFloat` accept some.
+ * Read a decimal number, with an optional sign and exponent. The whole text must be the number. `""`, `" 1"`,
+ * `"12px"`, `"0xff"` and `"Infinity"` fail, although `Number` or `parseFloat` accept some of these texts.
  */
 export function parse(text: string): Result<number, NumError> {
   const value = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)
@@ -133,15 +133,19 @@ export function parse(text: string): Result<number, NumError> {
   return isFloat(value) ? Result.ok(value + 0) : fail(text, "Expected a decimal number");
 }
 
-/** Read a whole number, with an optional sign. It has to fit in a safe integer. */
+/** Read a whole number, with an optional sign. The number must be a safe integer. */
 export function parseInteger(text: string): Result<number, NumError> {
   const value = /^[+-]?\d+$/.test(text) ? Number(text) : Number.NaN;
   return isInt(value) ? Result.ok(value + 0) : fail(text, "Expected a whole number");
 }
 
 /**
- * Read an amount as an integer in its smallest unit: `"12.5"` with 2 decimals is `1250`. It never goes
- * through a fraction, so nothing is rounded. More digits than `decimals` fail.
+ * Read an amount as an integer in its smallest unit: `"12.5"` with 2 decimals is `1250`. `parseFixed` never uses a
+ * floating point fraction, so it does no rounding.
+ *
+ * The text is an optional sign, digits, and optionally a point with more digits. `".5"`, `"12."`, `"1,50"`,
+ * `"1e3"` and text with spaces are a `NumError`. More decimal places than `decimals`, or a result that is not a
+ * safe integer, is also a `NumError`.
  */
 export function parseFixed(text: string, decimals: number): Result<number, NumError> {
   if (!isCount(decimals)) return refuse("decimals", decimals, COUNT);
@@ -169,7 +173,7 @@ export function formatFixed(amount: number, decimals: number): Result<string, Nu
   );
 }
 
-/** Write an integer with at least `width` digits: `zeroPad(7, 3)` is `"007"`. The sign is extra. */
+/** Write an integer with at least `width` digits: `zeroPad(7, 3)` is `"007"`. A minus sign does not count. */
 export function zeroPad(value: number, width: number): Result<string, NumError> {
   if (!isInt(value)) return refuse("value", value, "a safe integer");
   if (!isCount(width)) return refuse("width", width, COUNT);
@@ -217,8 +221,8 @@ export function divide(numerator: number, denominator: number): Result<number, N
 }
 
 /**
- * Divide two integers and round to the nearest one, halves up: `divideRound(5, 2)` is `3`. Exact for any
- * safe integers, where `Math.round(a / b)` can round twice. `denominator` is positive.
+ * Divide two integers and round to the nearest integer, halves up: `divideRound(5, 2)` is `3`. The result is exact
+ * for any safe integers, but `Math.round(a / b)` can round twice. `denominator` must be positive.
  */
 export function divideRound(numerator: number, denominator: number): Result<number, NumError> {
   if (!isInt(numerator)) return refuse("numerator", numerator, "a safe integer");
@@ -247,7 +251,7 @@ export function gcd(a: number, b: number): Result<number, NumError> {
   return Result.ok(divisor(a, b));
 }
 
-/** The least common multiple of two integers, never negative. It is `0` if either number is. */
+/** The least common multiple of two integers, never negative. It is `0` if `a` or `b` is `0`. */
 export function lcm(a: number, b: number): Result<number, NumError> {
   if (!isInt(a)) return refuse("a", a, "a safe integer");
   if (!isInt(b)) return refuse("b", b, "a safe integer");
@@ -265,8 +269,8 @@ export function sqrt(value: number): Result<number, NumError> {
 }
 
 /**
- * Raise to a power: `pow(2, 10)` is `1024`. With two integers the answer is exact, and fails past the safe
- * integers, where `3 ** 40` is rounded without a word. For the rounded number use `**`.
+ * Raise to a power: `pow(2, 10)` is `1024`. With an integer `value` and an integer `exponent` of 0 or more, a result
+ * beyond the safe integers is a `NumError`. `3 ** 40` rounds silently instead. For the rounded number, use `**`.
  */
 export function pow(value: number, exponent: number): Result<number, NumError> {
   if (!isFloat(value)) return refuse("value", value, "finite");
@@ -283,25 +287,25 @@ export function pow(value: number, exponent: number): Result<number, NumError> {
 
 // -- comparing ----------------------------------------------------------------------------------------
 
-/** Ascending order, for `sort`, with `NaN` last. */
+/** A comparison function for `sort`: ascending order, with `NaN` last. */
 export function compare(a: number, b: number): -1 | 0 | 1 {
   if (Number.isNaN(a)) return Number.isNaN(b) ? 0 : 1;
   return Number.isNaN(b) || a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** The nearest number between `min` and `max`. If they are the wrong way round, it is `max`. */
+/** The number between `min` and `max` that is nearest to `value`. If `min` is more than `max`, it is `max`. */
 export const clamp = (value: number, { min, max }: { min: number; max: number }): number =>
   Math.min(max, Math.max(min, value));
 
 // -- sharing ------------------------------------------------------------------------------------------
 
 /**
- * Share a total in whole units, such as cents, so that the shares add up to it. Rounding each one on its own can
- * miss the total by some cents.
+ * Split a total in whole units, such as cents, so that the shares add up to `total`. Rounding each share separately
+ * can miss the total by some units.
  *
- * The exact share of each is `exact[i] / divisor`. Everyone gets it rounded down, and the units that are left go
- * to the largest remainders, the first ones on a tie. It fails if `total` cannot be reached by rounding each
- * share up or down.
+ * The exact share `i` is `exact[i] / divisor`. Each share is first rounded down. The remaining units go one each to
+ * the shares with the largest remainders. On a tie, the earlier share gets the unit. The function fails if rounding
+ * each share up or down cannot reach `total`.
  *
  * @example
  * ```ts
@@ -345,19 +349,19 @@ export function largestRemainderShares(
 // -- totals -------------------------------------------------------------------------------------------
 
 /**
- * Add numbers, as `+` does: a `NaN` gives `NaN`. No numbers add up to `0`. For money, add cents: decimals such
- * as `0.1 + 0.2` are not exact.
+ * Add numbers, as `+` does: a `NaN` input gives `NaN`. An empty input gives `0`. For money, add integer cents,
+ * because decimal sums such as `0.1 + 0.2` are not exact.
  */
 export const sum = (values: Iterable<number>): number => sumBy(values, (value) => value);
 
-/** Add one number from each item. */
+/** Add the number that `valueOf` returns for each item. */
 export function sumBy<T>(items: Iterable<T>, valueOf: (item: T) => number): number {
   let total = 0;
   for (const item of items) total += valueOf(item);
   return total;
 }
 
-/** The mean, or `undefined` without numbers. */
+/** The mean, or `undefined` for an empty input. */
 export function average(values: Iterable<number>): number | undefined {
   let total = 0;
   let count = 0;
@@ -368,7 +372,7 @@ export function average(values: Iterable<number>): number | undefined {
   return count > 0 ? total / count : undefined;
 }
 
-/** The middle number, or the mean of the two in the middle. `undefined` without numbers. */
+/** The median: the middle number, or the mean of the two middle numbers. `undefined` for an empty input. */
 export function median(values: Iterable<number>): number | undefined {
   const sorted = Float64Array.from(values).sort();
   if (sorted.length === 0) return undefined;

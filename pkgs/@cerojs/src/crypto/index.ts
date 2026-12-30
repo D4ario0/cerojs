@@ -1,10 +1,10 @@
 /**
- * Hash, sign, encrypt and make keys and ids with the Web Crypto of the platform, one module for each job.
+ * Hash, sign, encrypt, and make keys and ids. There is one module for each of these jobs.
  *
- * Web Crypto is in every runtime and has the right algorithms, but it is hard to use. A signature starts with
- * `importKey`, which takes five arguments, and what goes in them depends on the algorithm and the format. Few
- * of its mistakes tell you what they were. So here the mathematics is that of the platform, and only the way
- * to ask for it is ours. We did not invent that either. Three libraries shaped it:
+ * Web Crypto is in every runtime and has the right algorithms, but it is hard to use. To sign, you first call
+ * `importKey`, which takes five arguments. Their values depend on the algorithm and on the key format. When a
+ * call fails, the error often does not say why. These modules give you a shorter API and named errors. Where
+ * Web Crypto has the algorithm, Web Crypto does the mathematics. Three libraries shaped the API:
  *
  * | From | What we took |
  * | --- | --- |
@@ -12,28 +12,41 @@
  * | [Go](https://pkg.go.dev/crypto) | Few options and safe defaults. `SecureRandom.text()` is its [`rand.Text`](https://pkg.go.dev/crypto/rand#Text), which takes no length, so nobody can ask for a weak one. `additionalData` is the name in its [`cipher.AEAD`](https://pkg.go.dev/crypto/cipher#AEAD) |
  * | [Node.js](https://nodejs.org/api/crypto.html) | What a server needs besides encrypting: keys in PEM, DER and JWK, HKDF and PBKDF2, key agreement and X.509 certificates. Here they run on Workers and in the browser too |
  *
- * It is isomorphic: the same code runs in Node, Bun, Deno, Workers and the browser. What every platform has,
- * the platform does. What only some have, or none, is TypeScript. For algorithms that is
- * [noble](https://paulmillr.com/noble/), by Paul Miller, included as he publishes it: today, `Sha3` and `ChaCha20`. The readers
- * of certificates (`cerojs/crypto/x509`) and of `.p12` files (`cerojs/crypto/pkcs12`) are ours, with the old
- * ciphers that those need.
- * Where there are two ways, `native` chooses, and the tests check that both give the same.
+ * These modules run in Node, Bun, Deno, Workers and the browser. Some of the code is not the platform's:
  *
- * Its answers were checked against 2,108 cases of [Project Wycheproof](https://github.com/C2SP/wycheproof),
- * which collects known attacks, in Node and in workerd.
+ * - `Sha3` and `ChaCha20` include the TypeScript code of [noble](https://paulmillr.com/noble/), by Paul Miller,
+ *   unchanged. They use it when the platform does not have the algorithm.
+ * - cerojs has its own TypeScript readers for certificates (`cerojs/crypto/x509`) and for `.p12` files
+ *   (`cerojs/crypto/pkcs12`). It also has its own code for the old ciphers that those files use.
  *
- * What can fail returns a `Result`. A key for another algorithm, a length that makes no sense, and a platform
- * without Web Crypto are a `CryptoError`. A key you read, and data to decrypt or unwrap, have errors of their own.
+ * `Sha3.digest`, `ChaCha20`, `Pkcs12.parse` and `X509.parse` take a boolean option, `native`. With `true`, they
+ * use the implementation of the platform where it can do the job, and TypeScript elsewhere. With `false`, they
+ * do not use that implementation. The default is `true` for `Sha3.digest` and `ChaCha20`, and `false` for
+ * `X509.parse`. Without `native`, `Pkcs12.parse` uses the platform for 3DES and TypeScript for SHA. The tests
+ * check that both values give the same result.
  *
- * `verify` of `Mac` and `Signature` is a plain boolean, and `false` for all of those too. A `Result` is an object,
- * so `if (await verify(...))` would let everything in.
+ * We tested these modules against 2,108 cases of [Project Wycheproof](https://github.com/C2SP/wycheproof), a
+ * collection of known attacks. The tests ran in Node and in workerd.
+ *
+ * A function that can fail returns a `Result`:
+ *
+ * | The problem | The error |
+ * | --- | --- |
+ * | A key for another algorithm, an argument out of range, or a platform that cannot do the operation | `CryptoError` |
+ * | A key that you read is not valid | `InvalidKey` |
+ * | The data does not decrypt | `DecryptionFailed` |
+ * | A wrapped key does not unwrap | `UnwrapFailed` |
+ * | A certificate or a `.p12` file uses an unsupported algorithm | `UnsupportedAlgorithm` |
+ *
+ * `Mac.verify` and `Signature.verify` return a boolean, not a `Result`. They return `false` for a wrong signature,
+ * and also when they cannot do the check. A `Result` is an object, so `if (await verify(...))` would always pass.
  *
  * | To | Use |
  * | --- | --- |
- * | Identify content | `Hash`, or `Sha3` when a protocol asks for it |
+ * | Identify content | `Hash`. If a protocol requires SHA-3, `Sha3` |
  * | Check a webhook or a cookie, with a shared key | `Mac` |
  * | Sign, for others to verify | `Signature` |
- * | Encrypt | `Aead`. When a protocol asks for it, `ChaCha20`, or `Cipher` for CBC and CTR |
+ * | Encrypt | `Aead`. If a protocol requires ChaCha20, `ChaCha20`. If it requires CBC or CTR, `Cipher` |
  * | Get keys from a secret or a password | `Kdf` |
  * | Read, write, exchange and wrap keys | `KeyFormat`, `KeyAgreement`, `KeyWrap` |
  * | Make tokens and ids | `SecureRandom` |

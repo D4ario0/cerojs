@@ -1,15 +1,16 @@
 /**
- * A program told as its states: an order, a payment, a scanner.
+ * A finite state machine for a process with states, such as an order, a payment or a scanner.
  *
- * How does an order get paid twice, or shipped after it expired? Usually because one of the places that change
- * `order.status` forgot an `if`. Here you write the states once, with what each one accepts, and anything else
- * is a `TransitionError`.
+ * An order can be paid twice, or shipped after it expired, when code that changes `order.status` misses an `if`.
+ * With `Fsm.define` you write each state once, with the events that it accepts. Any other event is a
+ * `TransitionError`.
  *
- * Each state is a `TaggedClass` with its own data. Its row has a move for each event it accepts, and `run`,
- * what the program does while it is there. What a `run` needs comes from the function around the machine.
+ * Each state is a `TaggedClass` with its own data. The table has a row for a state. The row has a move for each
+ * accepted event, and optionally `run`: the work of the program in that state. A `run` gets its dependencies from
+ * the function that wraps `define`.
  *
- * The machine holds no state. `bind` keeps it in a `Store`: a `Ref` in a page, or the storage of a Durable
- * Object. `next` and `run` do one step without saving, for a database.
+ * The machine holds no state. `bind` keeps the state in a `Store`, such as a `Ref` in a page or Durable Object
+ * storage. For a database, `next` and `run` do one step without saving.
  *
  * @example
  * ```ts
@@ -53,16 +54,16 @@ import {
   type VariantClass,
 } from "../tagged-union.ts";
 
-/** The state does not accept this event. */
+/** The current state does not accept the event. */
 export class TransitionError
   extends /* @__PURE__ */ TaggedError("TransitionError")<{
     message: string;
-    /** The tag of the state it was in. */
+    /** The tag of the current state. */
     from: string;
     event: string;
   }> {}
 
-/** The store threw, such as storage that is full or text that is not JSON. What it threw is in `cause`. */
+/** A store method threw, such as for full storage or invalid JSON. The thrown value is in `cause`. */
 export class StoreError
   extends /* @__PURE__ */ TaggedError("StoreError")<{
     message: string;
@@ -70,29 +71,30 @@ export class StoreError
     cause: unknown;
   }> {}
 
-/** A `run` threw, or its promise was rejected. The state stayed as it was. What it threw is in `cause`. */
+/** A `run` threw, or its promise rejected. The state did not change. The thrown value is in `cause`. */
 export class RunFailed
   extends /* @__PURE__ */ TaggedError("RunFailed")<{
     message: string;
-    /** The tag of the state. */
+    /** The tag of the state whose `run` failed. */
     state: string;
     cause: unknown;
   }> {}
 
 /**
- * Where a state is kept. A `Ref` is one. It has no promises on purpose: nothing else can run between the
- * read and the write of `send`. With an async database, call `next` and `run` around your own transactions.
+ * A place that keeps the state. A `Ref` is a `Store`. The methods are synchronous on purpose, so no other code runs
+ * between the read and the write of `send`. With an async database, call `next` and `run` inside your own
+ * transactions.
  */
 export interface Store<S> {
-  /** The state, or the plain data of one, which goes through `from`. */
+  /** Return the saved state or its plain data. The machine passes the value through `from`. */
   readonly get: () => unknown;
   // A property, not a method: TypeScript would accept a `Ref` of only one of the states for a method.
   readonly set: (state: S) => void;
-  /** Remove the state, such as a key in storage. With it, the machine has a `delete` too. */
+  /** Remove the state, such as a key in storage. When the store has `delete`, the bound machine has it too. */
   readonly delete?: () => void;
 }
 
-/** What reading and writing the store can fail with. A `Ref` holds states, and always works. */
+/** The failures of store access. A `Ref` of states cannot fail. */
 type StoreFailure<S, From> = From extends { readonly get: () => S; readonly subscribe: unknown }
   ? never
   : UnknownVariant | StoreError;
@@ -100,8 +102,8 @@ type StoreFailure<S, From> = From extends { readonly get: () => S; readonly subs
 type Move<From, S> = ((state: From, payload: never) => S | Result<S, unknown>) | (new () => S);
 type Run<From, S> = (state: From, signal: AbortSignal) => S | void | Promise<S | void>;
 /**
- * The index has one signature that fits a move and a `run`. With two, TypeScript infers no type for the
- * parameters. {@link Check} is the strict one.
+ * The index has one signature that fits a move and a `run`. With two signatures, TypeScript infers no type for the
+ * parameters. {@link Check} applies the strict rules.
  */
 type Row<From, S> = { readonly run?: Run<From, S> } & {
   readonly [event: string]:
@@ -113,7 +115,7 @@ type Table<S extends Tagged> = {
   readonly [Tag in S["_tag"]]?: Row<Extract<S, { _tag: Tag }>, S>;
 } & { readonly "*"?: { readonly [event: string]: Move<S, S> } };
 
-/** Rejects a state that does not exist, a move that is async or gives no state, and a `run` under `"*"`. */
+/** Rejects unknown states, async moves, moves that return no state, and a `run` under `"*"`. */
 type Check<T, S extends Tagged> = {
   [Tag in keyof T]: Tag extends S["_tag"]
     ? { [K in keyof T[Tag]]: K extends "run" ? unknown : Move<Extract<S, { _tag: Tag }>, S> }
@@ -123,16 +125,16 @@ type Check<T, S extends Tagged> = {
 };
 
 type EventOf<T> = { [Tag in keyof T]: Exclude<keyof T[Tag], "run"> }[keyof T] & string;
-/** The moves of an event, from every state that has one. */
+/** The moves for one event, from all states that accept the event. */
 type MoveOf<T, K> = { [Tag in keyof T]: K extends keyof T[Tag] ? T[Tag][K] : never }[keyof T];
 
-/** A function of the payload, for each move that takes one. */
+/** A function of the payload type, for each move that has a payload parameter. */
 type Taker<M> = M extends (...args: infer A) => unknown
   ? A extends readonly [unknown?]
     ? never
     : (payload: A[1 & keyof A]) => void
   : never;
-/** The payload has to fit every move of the event. It may be left out when all of them allow that. */
+/** The payload must fit every move of the event. It is optional when it is optional in every move. */
 type PayloadOf<M> = [Taker<M>] extends [never]
   ? []
   : Taker<M> extends (payload: infer P) => void
@@ -147,10 +149,10 @@ type FailureOf<M> = M extends (...args: never[]) => infer R
     ? E
     : never
   : never;
-/** What the moves of each event can fail with. */
+/** The errors of the moves of each event. */
 type Failures<T> = { [K in EventOf<T>]: FailureOf<MoveOf<T, K>> };
 
-/** A machine on a {@link Store}. `StoreErrors` is what the store can fail with. */
+/** A machine bound to a {@link Store}. `StoreErrors` is the error type of store access. */
 export interface Bound<
   S,
   Events extends Record<keyof Events, unknown[]>,
@@ -158,73 +160,84 @@ export interface Bound<
   StoreErrors = UnknownVariant | StoreError,
 > {
   /**
-   * Read the state, move it, save the new one, and start its `run`. It does not wait for the `run`. Nothing
-   * is saved or started after a failure, or when the move gives back the state it got.
+   * Read the state, apply the move, save the new state, and start its `run`. `send` does not wait for the `run`.
+   * After a failure, or when the move returns the same object that it received, `send` saves and starts nothing.
+   *
+   * `send` fails with `TransitionError` or with the error of the move. With a store that is not a `Ref`, it can also
+   * fail with `StoreError`, or with `UnknownVariant` for saved data that matches no state. `send` does not catch
+   * exceptions from a move.
    */
   send<K extends keyof Events & string>(
     event: K,
     ...payload: Events[K]
   ): Result<S, TransitionError | Errors[K] | StoreErrors>;
   /**
-   * Wait until no `run` is busy, also those of the states it leads to. It fails when the last one threw, or
-   * its result could not be saved. The state is then still there for `resume`. Without `settled`, that is an
-   * unhandled rejection. On Workers await it, or give it to `waitUntil`.
+   * Wait until no `run` is running, including the `run` of each following state. `settled` fails when the last
+   * `run` threw, or when the machine could not save its result. The saved state stays, so you can call `resume`.
+   * If you never call `settled`, such a failure is an unhandled rejection. On Workers, await `settled` or pass it
+   * to `waitUntil`.
    */
   settled(): AsyncResult<void, RunFailed | Exclude<StoreErrors, UnknownVariant>>;
   /**
-   * Start the `run` of the saved state, unless it is busy here. `bind` never does: call it after a restart,
-   * such as in the alarm of a Durable Object. The `run` may have finished before, so it has to be safe to repeat.
+   * Start the `run` of the saved state, unless a `run` is already running in this machine. `bind` does not start a
+   * `run`, so call `resume` after a restart, such as in a Durable Object alarm. The `run` may have done its work
+   * before the restart, so it must be safe to repeat.
    */
   resume(): Result<void, StoreErrors>;
 }
 
-/** What a machine has as well when its store has a `delete`. */
+/** The extra method of a bound machine whose store has `delete`. */
 export interface Deletable {
-  /** Stop the `run` and remove the saved state, whatever it is. It never happens on its own. */
+  /** Remove the saved state, in any state, and abort the running `run`. The machine never calls this itself. */
   delete(): Result<void, StoreError>;
 }
 
-/** What {@link define} gives: the rules, without a state. */
+/** The machine that {@link define} returns: the rules, without a current state. */
 export interface Machine<
   S,
   Events extends Record<keyof Events, unknown[]>,
   Errors extends Record<keyof Events, unknown>,
 > {
-  /** The state after the event. It takes a state or its plain data, saves nothing and starts no `run`. */
+  /**
+   * The state after the event. `next` takes a state or its plain data, saves nothing and starts no `run`. It fails
+   * with `TransitionError`, with the error of the move, or with `UnknownVariant` for data that matches no state.
+   */
   next<K extends keyof Events & string>(
     state: unknown,
     event: K,
     ...payload: Events[K]
   ): Result<S, TransitionError | Errors[K] | UnknownVariant>;
   /**
-   * Do the `run` of a state once, and give the state it leads to, or the same one. It takes a state or its
-   * plain data, and saves nothing. Save the result only if the row is still in the state you gave it.
+   * Execute the `run` of a state once, and give the returned state, or the input state if `run` returns nothing.
+   * The method takes a state or its plain data, and saves nothing. Save the result only if the database row still
+   * holds the input state. A `run` that throws is a `RunFailed`. Data that matches no state is an `UnknownVariant`.
    */
   run(state: unknown): AsyncResult<S, RunFailed | UnknownVariant>;
-  /** Keep the state in a store, and move it with `send`. With a `delete` in the store, you can remove it too. */
+  /** Keep the state in a store, and change it with `send`. If the store has `delete`, so does the result. */
   bind<const From extends Store<S>>(
     store: From,
   ): Bound<S, Events, Errors, StoreFailure<S, From>> &
     (From extends { readonly delete: () => void } ? Deletable : unknown);
   /**
-   * Make the state again from the plain data that storage gives back. It picks the class by `_tag` and does
-   * not check the fields. A state comes back as it is. `bind`, `next` and `run` do this for you.
+   * Rebuild a state from the plain data that storage returns. `from` picks the class by `_tag` and does not check
+   * the fields. A state instance returns unchanged. `bind`, `next` and `run` call `from` for you.
    */
   from(data: unknown): Result<S, UnknownVariant>;
 }
 
 /**
- * Define a machine: the classes of the states, and a row for each state that does something. A state without a
- * row accepts only the moves under `"*"`. The classes keep the constructor of `TaggedClass`, which `from` calls
- * with the saved data.
+ * Define a machine from the state classes and a table with a row for each state that has moves or a `run`. A state
+ * without a row accepts only the moves under `"*"`. Each class must keep the constructor of `TaggedClass`, because
+ * `from` calls it with the saved data.
  *
- * - A move has the name of its event. It gets the state and the payload, and returns the next state or a
- *   `Result`. Give the payload a type, which `send` then asks for. For a state without data, the class itself is
- *   enough. Keep side effects out of it. Moves under `"*"` work from every state that has none of its own for
- *   that event.
- * - `run` is the work of a state, started after a move into it is saved. It returns the state that follows, or
- *   nothing to stay. A failure has to lead to a state. When the state changes first, `signal` aborts and the
- *   result is dropped. No event can be called `run`.
+ * - A move has the name of its event. It gets the current state and the payload, and returns the next state or a
+ *   `Result`. Give the payload parameter a type, and `send` then requires that type. If the next state has no data,
+ *   the move can be the class itself. Keep side effects out of moves.
+ * - Moves under `"*"` apply to every state whose row has no move for that event.
+ * - `run` is the work of a state. It starts after `send` saves a move into the state. It returns the next state, or
+ *   nothing to stay. Handle a failure inside `run` by returning a state. If the state changes before `run`
+ *   finishes, `signal` aborts and the machine drops the result of `run`.
+ * - No event can be named `run`.
  *
  * @example
  * ```ts
@@ -295,7 +308,7 @@ function make(states: readonly VariantClass[], table: RuntimeTable) {
       let running: Promise<void> | undefined;
       let moves = 0;
 
-      // A `Ref` never fails itself, so what its `set` throws is of a listener, and goes on as it is.
+      // A `Ref` never fails itself. So an exception from `Ref.set` comes from a listener, and propagates unchanged.
       const isRef = "subscribe" in store;
       const read = () => access("get", () => store.get());
 
@@ -314,7 +327,7 @@ function make(states: readonly VariantClass[], table: RuntimeTable) {
           if (isRef && own === moves && store.get() === state) restart(state);
           throw error;
         }
-        // A listener can move it again, and then that state has started already.
+        // A listener can change the state again, and then the newer state has started already.
         if (own === moves) restart(state);
       }
 
@@ -325,7 +338,7 @@ function make(states: readonly VariantClass[], table: RuntimeTable) {
 
       function start(state: Tagged) {
         if (!table[state._tag]?.run) return;
-        // Read back, so that it is compared with what the store makes of it, such as text for a date.
+        // Read the state back, to compare later with the stored form, such as text for a date.
         const saved = read();
         const own = (busy = new AbortController());
         const steps = async () => {
@@ -374,7 +387,7 @@ function make(states: readonly VariantClass[], table: RuntimeTable) {
   };
 }
 
-/** Use the store. What it throws is a `StoreError`. */
+/** Call a store method. An exception from the method becomes a `StoreError`. */
 function access<T>(operation: "get" | "set" | "delete", call: () => T): T {
   try {
     return call();
@@ -387,7 +400,7 @@ function access<T>(operation: "get" | "set" | "delete", call: () => T): T {
   }
 }
 
-/** Turn a `StoreError` that is thrown inside into the failure. */
+/** Turn a `StoreError` thrown by `body` into a failed result. */
 function guard<T>(body: () => Result<T, unknown>): Result<T, unknown> {
   try {
     return body();
@@ -397,7 +410,7 @@ function guard<T>(body: () => Result<T, unknown>): Result<T, unknown> {
   }
 }
 
-/** The same for a promise, with a `RunFailed` as well. */
+/** The async form of `guard`, which also turns a thrown `RunFailed` into a failed result. */
 const caught = <T>(body: () => Promise<T>): AsyncResult<T, unknown> =>
   Result.gen(async function* () {
     try {

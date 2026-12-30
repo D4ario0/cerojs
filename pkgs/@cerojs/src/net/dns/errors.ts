@@ -9,12 +9,12 @@ export class DnsNotFound
     message: string;
   }> {}
 
-/** There was no usable answer. */
+/** The DNS query got no usable answer. */
 export class DnsError
   extends /* @__PURE__ */ TaggedError("DnsError")<{
     domain: string;
     type: RecordType;
-    /** Whether asking again can help: a timeout, no connection or a server in trouble. */
+    /** Whether a new query can help, as after a timeout, no connection or a server failure. */
     temporary: boolean;
     cause: unknown;
     message: string;

@@ -18,9 +18,9 @@ import {
 } from "./drawing.ts";
 import { Result } from "../result.ts";
 
-/** By default the margin is 11 modules and the scale 2 pixels. */
+/** The options of `svg`. The default margin is 11 modules, and the default scale is 2 pixels per module. */
 export interface SvgOptions extends SvgBase, ImageOptions {
-  /** Of the text under the bars. `monospace` by default. */
+  /** The font family of the text under the bars, `monospace` by default. */
   readonly fontFamily?: string;
 }
 
@@ -49,9 +49,9 @@ function draw(drawing: Drawing, options: SvgOptions): string {
 }
 
 /**
- * Draw an SVG image, as text. What you pass is escaped, so it can go into a page as it is.
+ * Draw an SVG image, as text. `svg` escapes your option values, so you can insert the output into a page as it is.
  *
- * It gives an `InvalidDrawing` for options that it cannot draw.
+ * Options that `svg` cannot draw give an `InvalidDrawing`.
  */
 export const svg = (options: SvgOptions = {}): Renderer<Result<string, InvalidDrawing>> => ({
   render: (drawing) => Result.try(() => draw(drawing, options), asInvalidDrawing),

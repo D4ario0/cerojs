@@ -1,12 +1,14 @@
 /**
- * IP addresses and networks, host names, DNS, and a check for URLs that your server is asked to call.
+ * IP addresses and networks, host names, DNS, and a check for URLs that a user asks your server to call.
  *
- * They all look like text, and handling them as text is how things go wrong: one IPv6 address has many
- * spellings, `split(":")` breaks on `[::1]:443`, and a URL that a customer gave you can point inside your own
- * network.
+ * Addresses, hosts and URLs look like plain text, and code that treats them as plain text fails:
  *
- * Reading text returns a `Result` with the error of its module, such as `IpError`. So does building from values
- * that can make no sense, such as port 70000.
+ * - One IPv6 address has many spellings.
+ * - `split(":")` breaks on `[::1]:443`.
+ * - A URL from a customer can point inside your own network.
+ *
+ * Functions that parse text return a `Result` with a tagged error, such as `IpError`. Functions that build a
+ * value from invalid input, such as port 70000, also return a `Result`.
  * @module
  */
 

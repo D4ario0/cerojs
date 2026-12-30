@@ -24,17 +24,22 @@ import { CryptoError, UnsupportedAlgorithm } from "../errors.ts";
 import { InvalidPkcs12, WrongPassword } from "./errors.ts";
 
 interface Attributes {
-  /** The name that programs show for it. */
+  /** The name that programs show for this key or certificate. */
   readonly friendlyName?: string;
-  /** The same bytes in a key and its certificate, when the program that made the file wrote them. */
+  /** A key and its certificate have the same `localKeyId`, if the program that made the file wrote it. */
   readonly localKeyId?: Uint8Array;
 }
 
 /** A private key of the file. */
 export interface Key extends Attributes {
-  /** For `KeyFormat.decode(key.pkcs8, "pkcs8", ...)`. It is a secret: clear it with `fill(0)` when you are done. */
+  /**
+   * The key in PKCS#8, for `KeyFormat.decode(key.pkcs8, "pkcs8", ...)`. It is a secret: clear it with `fill(0)`
+   * after use.
+   */
   readonly pkcs8: Uint8Array<ArrayBuffer>;
-  /** For RSA, to find its certificate: compare it with the `publicKey` of `X509.parse`. */
+  /**
+   * For RSA keys only. To find the certificate of the key, compare this with the `publicKey` from `X509.parse`.
+   */
   readonly publicKey?: {
     readonly type: "RSA";
     readonly modulus: Uint8Array;
@@ -44,17 +49,22 @@ export interface Key extends Attributes {
 
 /** A certificate of the file. */
 export interface Certificate extends Attributes {
-  /** For `X509.parse`. */
+  /** The certificate in DER, for `X509.parse`. */
   readonly der: Uint8Array<ArrayBuffer>;
 }
 
-/** Everything in the file, in its order. */
+/** The keys and certificates of the file, each list in file order. */
 export interface Contents {
   readonly keys: readonly Key[];
   readonly certificates: readonly Certificate[];
 }
 
-/** `native` is for 3DES and SHA. PBKDF2, AES and HMAC always run on Web Crypto. */
+/**
+ * The options of `parse`. The boolean option `native` selects the implementation of 3DES and of the SHA in the
+ * PKCS#12 key derivation. With `true`, both use `node:crypto` where it has them. With `false`, both use
+ * TypeScript. By default, 3DES uses `node:crypto` and SHA uses TypeScript. PBKDF2, AES and HMAC always use Web
+ * Crypto.
+ */
 export interface Options extends NativeOptions {
   /** Use this instead of `globalThis.crypto`. */
   readonly provider?: Crypto;
@@ -74,7 +84,7 @@ const MAC_HASHES: Record<string, readonly ["SHA-1" | "SHA-256", size: number]> =
 
 const ber = (bytes: Uint8Array) => read(bytes, { ber: true });
 
-/** Something with its type before it. */
+/** Read a pair of a type and a value. */
 function typed(element: Element): { type: string; value: Element } {
   const [type, value] = sequence(element, 2) as [Element, Element];
   return { type: oid(type), value: explicit(value, 0) };
@@ -129,7 +139,7 @@ function attributes(set: Element | undefined): Attributes {
   return out;
 }
 
-/** The public half of an RSA key. Copies, so clearing the key leaves them. */
+/** The public half of an RSA key. The values are copies, so clearing the private key does not clear them. */
 function rsaPublicKey(pkcs8: Uint8Array): Key["publicKey"] {
   const result = Result.try(() => {
     const [, algorithm, key] = sequence(read(pkcs8), 3, 5) as [Element, Element, Element];
@@ -206,10 +216,29 @@ async function readContents(data: Uint8Array, found: Found, context: Context): P
 }
 
 /**
- * Open a `.p12` or `.pfx` file, and give every key and certificate in it, in order. It checks the password
- * before it reads or decrypts anything. It does not choose a key, or check the certificates.
+ * Open a `.p12` or `.pfx` file, and return every key and certificate in it, in order. `parse` checks the
+ * password before it decrypts or reads the contents. It does not choose a key, and it does not verify the
+ * certificates.
+ *
+ * | The problem | The error |
+ * | --- | --- |
+ * | A wrong password or a damaged file | `WrongPassword` |
+ * | A file that is not a `.p12`, is over 16 MiB, has no password check, or requires too many iterations | `InvalidPkcs12` |
+ * | An unsupported algorithm, including more PBKDF2 iterations than the platform allows, as on Workers | `UnsupportedAlgorithm` |
+ * | No Web Crypto, or Web Crypto refuses a call | `CryptoError` |
  *
  * @param password - Plain or `Redacted`. `null` is for a file without one, which is not the same as `""`.
+ *
+ * @example
+ * ```ts
+ * import { Pkcs12 } from "cerojs/crypto/pkcs12";
+ * import { X509 } from "cerojs/crypto/x509";
+ *
+ * const { certificates } = yield* Pkcs12.parse(file, password);
+ * for (const { der } of certificates) {
+ *   const { subject, notAfter } = yield* X509.parse(der);
+ * }
+ * ```
  */
 export function parse(
   file: Uint8Array,

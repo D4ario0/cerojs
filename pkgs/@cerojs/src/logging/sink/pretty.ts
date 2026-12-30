@@ -9,7 +9,7 @@ const COLORS: Record<LogRecord["level"], number> = {
   fatal: 35,
 };
 
-/** One line for people, with each error field below it the way a runtime prints it. */
+/** A readable line, followed by each error field, indented, in the style of a runtime stack trace. */
 export function pretty({ timestamp, level, category, message, ...fields }: LogRecord): string {
   const errors: PlainError[] = [];
   const rest = Object.entries(fields).filter(

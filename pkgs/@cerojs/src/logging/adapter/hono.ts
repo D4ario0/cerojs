@@ -1,8 +1,8 @@
 /**
- * The requests of Hono in your logger: one line for each, with its status and how long it took.
+ * Log each Hono request to your `Logger`, as one record with the status and the duration.
  *
- * You can answer "what happened at 10:42?" with a search. A 5xx carries the error that was thrown. A 4xx does
- * not, since it is a mistake of the caller, and its stack would look like a failure of yours.
+ * You can search the records to find what happened at a given time. A 5xx record has the thrown error. A 4xx
+ * record does not, because the caller made the mistake. A stack there would look like a server failure.
  * @module
  */
 
@@ -11,7 +11,7 @@ import { startRequest, type RequestOptions } from "./request.ts";
 
 export type { RequestOptions } from "./request.ts";
 
-/** The part of Hono's `Context` the middleware uses. */
+/** The part of the Hono `Context` that the middleware uses. */
 export interface HonoContext {
   readonly req: { readonly method: string; readonly path: string };
   readonly res: { readonly status: number };
@@ -19,9 +19,9 @@ export interface HonoContext {
 }
 
 /**
- * A Hono middleware that writes one line per request, at `error` for a 5xx, `warn` for a 4xx and `info`
- * for the rest. A 5xx carries the error that was thrown. The query string is left out, since it can
- * carry secrets. Use it before the other middleware.
+ * A Hono middleware that writes one record per request: `error` for a 5xx, `warn` for a 4xx and `info` for other
+ * statuses. A 5xx record has the thrown error. The record omits the query string, which can contain secrets.
+ * Register this middleware before the others.
  *
  * ```ts
  * app.use(logger(log.child("http")));

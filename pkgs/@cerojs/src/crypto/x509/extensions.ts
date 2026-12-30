@@ -44,7 +44,7 @@ const items = (element: Element) => sequence(element, 1, Infinity);
 const names = (element: Element): GeneralName[] =>
   children(element).map((name) => generalName(name));
 
-/** The names of the bits that are set. DER leaves out the zeros at the end, so the last bit is always one. */
+/** The names of the set bits. DER leaves out the zeros at the end, so the last bit is always one. */
 function namedBits<T extends string>(element: Element, labels: readonly T[]): T[] {
   const { bytes, unusedBits } = bitString(element);
   const count = bytes.length * 8 - unusedBits;
@@ -161,7 +161,7 @@ const readers: Record<string, (root: Element) => KnownExtensions> = {
   }),
 };
 
-/** Read the ones we know into fields, and list the critical ones we do not. */
+/** Read the known extensions into fields, and list the unknown critical extensions. */
 export function known(
   extensions: readonly Extension[],
 ): KnownExtensions & { unhandledCritical: string[] } {

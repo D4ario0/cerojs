@@ -1,6 +1,6 @@
 ---
 name: cerojs
-description: Write TypeScript with cerojs, a zero-dependency library where what can fail returns a Result. Use when code imports "cerojs" or "cerojs/*", or when a project that has cerojs needs typed errors, HTTP with retries, webhooks, JSON, CSV, YAML or ZIP, crypto, JWT, logging, streams, state machines, DNS, dates, QR codes, barcodes or browser APIs.
+description: Write TypeScript with cerojs, a zero-dependency library where what can fail returns a Result. Use when code imports "cerojs" or "cerojs/*". Also use when a project with cerojs needs typed errors, HTTP with retries, webhooks, JSON, CSV, YAML or ZIP, crypto, JWT, logging, streams, state machines, DNS, dates, QR codes, barcodes or browser APIs.
 ---
 
 # cerojs
@@ -20,12 +20,12 @@ A page is at `https://d4ario0.github.io/cerojs/docs/<page>.md`.
 | Model a value that is one of several, and read it back from storage | `TaggedEnum`, `TaggedClass`, `TaggedUnion` | `cerojs` | `tagged-everything` |
 | Share a database or clients between operations | `Service` | `cerojs` | `first-service` |
 | See several modules in one Worker | all of them | `cerojs` | `example` |
-| Validate unknown input that is not text | `Schema` | `cerojs` | `api/cerojs/schema` |
+| Check unknown input that is not text | `Schema` | `cerojs` | `api/cerojs/schema` |
 | Return a result from a Durable Object or over RPC | `Result.serialize` | `cerojs` | `errors` |
 | Read JSON and check its shape | `Json` | `cerojs/encoding` | `api/encoding/json` |
 | CSV, XML, YAML, TOML, Base64, hex, ZIP, PNG, gzip | `Csv`, `Yaml`, `Zip`... | `cerojs/encoding` | `api/encoding` |
 | Call an API, with timeouts and retries | `Http`, `HttpClient` | `cerojs/http` | `api/http` |
-| Sign or check a webhook | `Webhook` | `cerojs/webhook` | `api/webhook` |
+| Sign or verify a webhook | `Webhook` | `cerojs/webhook` | `api/webhook` |
 | Log, hide secrets | `Logger`, `Redacted` | `cerojs/logging` | `api/logging` |
 | Send logs to Sentry or OpenTelemetry | `sink` | `cerojs/logging/sink/*` | `api/logging` |
 | Log from Hono, Koa, Drizzle, Kysely, Better Auth, Effect | `logger` | `cerojs/logging/adapter/*` | `api/logging` |
@@ -37,7 +37,7 @@ A page is at `https://d4ario0.github.io/cerojs/docs/<page>.md`.
 | Hold a value that changes, model states | `Ref`, `Fsm` | `cerojs/state` | `api/state` |
 | Data that arrives over time | `Stream` | `cerojs/stream` | `api/stream` |
 | IPs, hosts, safe URLs, DNS | `Ip`, `Url`, `Dns`... | `cerojs/net` | `api/net` |
-| Choose how DNS is resolved | `resolver` | `cerojs/net/dns/*` | `api/net` |
+| Choose a DNS resolver | `resolver` | `cerojs/net/dns/*` | `api/net` |
 | Dates and time zones | `Temporal` | `cerojs/time` | `api/time` |
 | Write or read QR codes | `Qr`, `qrReader` | `cerojs/qr` | `api/qr` |
 | Write or read barcodes | `Ean13`, `Code128`... | `cerojs/barcode` | `api/barcode` |
@@ -59,7 +59,7 @@ The installed types match the project's version, so they win over a page: follow
 1. Write operations as `Result.fn("name")(function* () { ... })`, or `async function*`. `yield*` gives the value of a step, or ends with its failure.
 2. Fail with `return yield* NotFound.make({ id })` in a generator, and `return NotFound.fail({ id })` in a plain function. Never return an error from a generator without `yield*`: it becomes the value.
 3. Do not put `try/catch` around cerojs. Wrap only code that throws, with `Result.try(() => call(), (cause) => DbError.make({ cause }))`.
-4. End with one `result.match({ Ok, ...tags })`. `Unknown` turns off the check for missing cases, so use it only when the rest end the same way.
+4. End with one `result.match({ Ok, ...tags })`. `Unknown` turns off the check for missing cases, so use it only when the other failures end the same way.
 5. A `Result` is an object, so `if (result)` is always true. Check `result.ok`.
 6. Do not return a `Result` over RPC. Use `Result.serialize`, and `Result.deserialize(data, [ErrorClasses])` on the other side. A `TaggedClass` or `TaggedEnum` value goes as `{ ...value }`, and comes back with `Plan.from(data)`.
 7. Pass clients and bindings as arguments. Keep nothing in module variables that must outlive the request.

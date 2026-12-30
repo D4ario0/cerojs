@@ -3,11 +3,11 @@ import { findInvalid, isChar, NCNAME, QNAME, quote, XML_DECLARATION } from "./ch
 import { Element, asXmlError, type Scope } from "./element.ts";
 import { XmlError } from "./error.ts";
 
-/** Limits for text you do not control. */
+/** Limits on the input of {@link parse}, for text from an untrusted source. */
 export interface ParseOptions {
-  /** Longest accepted text, in UTF-16 code units. Default: 16 Mi. */
+  /** The longest accepted text, in UTF-16 code units. Default: 16,777,216. */
   readonly maxInput?: number;
-  /** Deepest accepted nesting. Default: 256. */
+  /** The deepest accepted element nesting. Default: 256. */
   readonly maxDepth?: number;
 }
 
@@ -18,9 +18,9 @@ const NAME_END = /[ \t\n/>=<"'&]/g;
 const WHITESPACE = /[ \t\n]*/y;
 
 /**
- * Parse a document into its root {@link Element}. Strict: malformed XML and undeclared prefixes are an
- * `XmlError` with the line and column. DTDs are refused, so there are no external or custom entities.
- * Comments and processing instructions are dropped, and CDATA becomes text.
+ * Parse a document into its root {@link Element}. `parse` is strict: malformed XML and undeclared prefixes give
+ * an `XmlError` with the line and column. It rejects DTDs, so a document cannot define external or custom
+ * entities. It removes comments and processing instructions, and turns CDATA sections into text.
  */
 export const parse = (text: string, options?: ParseOptions): Result<Element, XmlError> =>
   Result.try(() => read(text, options), asXmlError);
@@ -48,7 +48,7 @@ function read(
     WHITESPACE.test(s);
     i = WHITESPACE.lastIndex;
   };
-  /** Move past `end` and return what came before it. */
+  /** Move past `end` and return the text before `end`. */
   const until = (end: string, what: string): string => {
     const found = s.indexOf(end, i);
     if (found < 0) return fail(`unterminated ${what}`);
@@ -215,7 +215,7 @@ function read(
   }
 }
 
-/** The namespaces in scope inside a start tag, and the URI of its element. */
+/** The namespaces in scope inside a start tag, and the namespace URI of the element. */
 function resolve(
   parent: Scope,
   name: string,

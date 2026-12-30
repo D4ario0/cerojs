@@ -2,12 +2,11 @@
  * Validate unknown input with any Standard Schema validator (Zod, Valibot, ArkType and others) and get a
  * `Result`.
  *
- * Every validator already knows how to say no, and each one says it in its own way. Here they all give the
- * same `Result`, so the rest of your code does not know which one you use, and changing it does not change
- * that code.
+ * Each validator reports a rejection in its own format. `Schema.parse` and `Schema.parseAsync` return the same
+ * `Result` for every validator. So the code that reads the result does not change when you change validators.
  *
- * The only failure is `SchemaError`, which keeps the validator's issues. When the validator itself throws, that is
- * its `cause`.
+ * The only failure is `SchemaError`, which keeps the validator's issues. When the validator itself throws, the
+ * thrown value is in the `cause` of the `SchemaError`.
  *
  * @example
  * ```ts
@@ -40,17 +39,17 @@ export type InferInput<S extends StandardSchemaV1> = StandardSchemaV1.InferInput
 /** What a schema produces, after its transformations. */
 export type InferOutput<S extends StandardSchemaV1> = StandardSchemaV1.InferOutput<S>;
 
-/** The input was rejected. `message` joins all issues as `path.to.field: message`. */
+/** The schema rejected the input. `message` joins all issues as `path.to.field: message`. */
 export class SchemaError
   extends /* @__PURE__ */ TaggedError("SchemaError")<{
-    /** The validator's own issues, in the order it reported them. */
+    /** The validator's own issues, in the reported order. */
     issues: ReadonlyArray<StandardSchemaV1.Issue>;
     message: string;
-    /** What the validator threw, if it did. */
+    /** The value that the validator threw, if it threw. */
     cause?: unknown;
   }>
 {
-  /** Create the error for a list of issues, with the message that joins them. */
+  /** Create the error for a list of issues. `message` joins the issues. */
   static from(issues: ReadonlyArray<StandardSchemaV1.Issue>): SchemaError {
     return SchemaError.make({ issues, message: issues.map(formatIssue).join("; ") });
   }
@@ -75,9 +74,27 @@ const threw = (cause: unknown): SchemaError =>
   broken(`The schema threw: ${cause instanceof Error ? cause.message : String(cause)}`, cause);
 
 /**
- * Validate with a synchronous schema. An asynchronous one is a `SchemaError`: use {@link parseAsync} for it.
+ * Check input with a synchronous schema, and get what the schema produces, or a `SchemaError` with every issue.
  *
- * @param options - Passed on to the validator.
+ * `parse` does not throw. It also returns a `SchemaError` when the schema throws, or when the schema validates
+ * asynchronously. Use {@link parseAsync} for an asynchronous schema.
+ *
+ * For text input, use a decoder from `cerojs/encoding`, such as `Json.decode`. It parses and validates in one step.
+ *
+ * @param options - Standard Schema options, passed to the validator unchanged.
+ *
+ * @example
+ * ```ts
+ * import { Schema } from "cerojs";
+ * import * as z from "zod";
+ *
+ * const Query = z.object({ page: z.coerce.number().int().positive() });
+ *
+ * const page = Schema.parse(Query, { page: "2" }).match({
+ *   Ok: query => query.page, // 2, a number: what the schema produces
+ *   SchemaError: () => 1,
+ * });
+ * ```
  */
 export function parse<S extends StandardSchemaV1>(
   schema: S,
@@ -94,9 +111,24 @@ export function parse<S extends StandardSchemaV1>(
 }
 
 /**
- * Validate with a schema that may be asynchronous, such as one with an `async` refinement.
+ * Check input with a schema that may be asynchronous, such as a schema with an `async` refinement. `parseAsync` also
+ * accepts a synchronous schema. It returns `SchemaError` on failure, and its promise never rejects.
  *
- * @param options - Passed on to the validator.
+ * @param options - Standard Schema options, passed to the validator unchanged.
+ *
+ * @example
+ * ```ts
+ * import { Result, Schema } from "cerojs";
+ * import * as z from "zod";
+ *
+ * declare function isFree(name: string): Promise<boolean>;
+ * const Signup = z.object({ name: z.string().refine(isFree, "Taken") });
+ *
+ * const signup = Result.fn("signup")(async function* (input: unknown) {
+ *   const { name } = yield* Schema.parseAsync(Signup, input);
+ *   return name;
+ * }); // fails with SchemaError
+ * ```
  */
 export function parseAsync<S extends StandardSchemaV1>(
   schema: S,

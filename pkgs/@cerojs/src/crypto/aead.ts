@@ -1,13 +1,16 @@
 /**
  * Encryption with AES-GCM, which hides the data and detects any change to it.
  *
- * Hiding is only half of it. With older modes, someone who cannot read your data can still change it, and you
- * decrypt the change without noticing. Here that is a `DecryptionFailed`. Use it for what you store or send
- * and read back later.
+ * With older cipher modes, a person who cannot read your data can still change it. You then decrypt the changed
+ * data and do not notice. With `Aead`, `decrypt` fails with a `DecryptionFailed` instead. Use `Aead` for data
+ * that you store or send and read back later.
  *
- * Each `encrypt` picks a new `iv`, which is not secret: store it next to the ciphertext. `additionalData` ties
- * a ciphertext to its place, such as the id of its row, so nobody can move it to another one. It is not
- * encrypted, and `decrypt` fails without the same value.
+ * Each `encrypt` picks a new random `iv` of 12 bytes. The `iv` is not secret: store it next to the ciphertext.
+ * Change the key before you encrypt 4 billion messages with it, because a repeated `iv` reveals data.
+ *
+ * The option `additionalData` binds a ciphertext to a context, such as the id of its database row. Then nobody
+ * can move the ciphertext to another row. `additionalData` is not encrypted, and `decrypt` fails without the
+ * same value.
  *
  * @example
  * ```ts
@@ -35,24 +38,27 @@ import { DecryptionFailed, InvalidKey, type CryptoError } from "./errors.ts";
 import * as WebCrypto from "./web-crypto.ts";
 import type { KeyOptions } from "./web-crypto.ts";
 
-/** What `decrypt` needs besides the key. The ciphertext ends with a tag of 16 bytes. */
+/** What `decrypt` needs besides the key. The last 16 bytes of `ciphertext` are the authentication tag. */
 export interface Sealed {
   readonly iv: Uint8Array;
   readonly ciphertext: Uint8Array;
 }
 
-/** What to tie the ciphertext to. */
+/** The options of `encrypt` and `decrypt`. */
 export interface Options {
-  /** Authenticated and not encrypted. */
+  /** Data that the tag authenticates but `encrypt` does not encrypt. Empty by default. */
   readonly additionalData?: string | Uint8Array;
   readonly provider?: Crypto;
 }
 
-/** Make a key, of 256 bits by default. */
+/** Make an AES-GCM key, of 256 bits by default. */
 export const generateKey = (options: AesOptions = {}): AsyncResult<CryptoKey, CryptoError> =>
   generateAes("Aead.generateKey", "AES-GCM", ["encrypt", "decrypt"], options);
 
-/** Use 16, 24 or 32 random bytes as a key. For a password, derive them first with `Kdf.pbkdf2`. */
+/**
+ * Use 16, 24 or 32 random bytes as a key. Another length is an `InvalidKey`. Chrome has no AES-192, so do not
+ * use 24 bytes there. To make a key from a password, first derive the bytes with `Kdf.pbkdf2`.
+ */
 export const key = (
   bytes: Uint8Array,
   options: KeyOptions = {},
@@ -83,7 +89,10 @@ const parameters = (iv: Uint8Array, additionalData: string | Uint8Array = "") =>
   additionalData: input(additionalData),
 });
 
-/** Encrypt bytes, or the UTF-8 bytes of a string. */
+/**
+ * Encrypt bytes, or the UTF-8 bytes of a string. Store the returned `iv` and `ciphertext`. The last 16 bytes of
+ * `ciphertext` are the authentication tag. A key that cannot encrypt with AES-GCM is a `CryptoError`.
+ */
 export const encrypt = (
   data: string | Uint8Array,
   key: CryptoKey,
@@ -100,7 +109,10 @@ export const encrypt = (
     return { iv, ciphertext: toBytes(ciphertext) };
   });
 
-/** Check and decrypt what `encrypt` made. */
+/**
+ * Check and decrypt the output of `encrypt`. A `DecryptionFailed` means a wrong key, changed data, a different
+ * `additionalData`, or an `iv` that is not 12 bytes. A key for another algorithm is a `CryptoError`.
+ */
 export const decrypt = /* @__PURE__ */ Result.fn("Aead.decrypt")(async function* (
   sealed: Sealed,
   key: CryptoKey,

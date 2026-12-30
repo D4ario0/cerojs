@@ -2,20 +2,20 @@ import { Result } from "../result.ts";
 import { TaggedError } from "../tagged-error.ts";
 
 /**
- * The value has no form in the format, such as a cycle or a `BigInt` in JSON, or an option of how to write it
- * makes no sense.
+ * A writing function cannot write the value in the format, such as a cycle or a `BigInt` in JSON. Also for an
+ * invalid writing option, such as a YAML `indent` of 0 or a CSV `delimiter` of two characters.
  */
 export class NotWritable
   extends /* @__PURE__ */ TaggedError("NotWritable")<{
     message: string;
-    /** What was thrown, for example by a `toJSON` of yours. */
+    /** The thrown value that stopped the writing, for example from your `toJSON` method. */
     cause?: unknown;
   }> {}
 
 export const messageOf = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);
 
-/** Run what writes a value. Whatever it throws is a `NotWritable`. */
+/** Call `run`, which writes a value. Any exception from `run` becomes a `NotWritable`. */
 export const writing = <T>(format: string, run: () => T): Result<T, NotWritable> =>
   Result.try(run, (cause: unknown) =>
     NotWritable.make({ message: `Could not write ${format}: ${messageOf(cause)}`, cause }),

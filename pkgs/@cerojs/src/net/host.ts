@@ -1,8 +1,8 @@
 /**
  * Host names, and hosts with a port. A host is an IP address or a domain name.
  *
- * `split(":")` is how `host:port` is usually read, until the host is `[2001:db8::1]:443`. These also check
- * what they read: a name that DNS allows, and a port that exists.
+ * Code often parses `host:port` with `split(":")`, which fails on `[2001:db8::1]:443`. The `Host` parsers handle
+ * IPv6, and check that DNS allows the name and that the port is from 0 to 65535.
  *
  * @example
  * ```ts
@@ -22,10 +22,10 @@ import { quote } from "./quote.ts";
 
 declare const domain: unique symbol;
 
-/** A domain name in lowercase that {@link parseDomain} checked. It ends in a dot only if the text did. */
+/** A lowercase domain name that {@link parseDomain} validated. `parseDomain` keeps a final dot only if the text has one. */
 export type DomainName = string & { readonly [domain]: true };
 
-/** An IP address or a domain name. `kind` says which. */
+/** An IP address or a domain name. `kind` is `"ip"` or `"domain"`. */
 export type Host =
   | { readonly kind: "ip"; readonly address: Ip.Address }
   | { readonly kind: "domain"; readonly name: DomainName };
@@ -37,7 +37,7 @@ export interface HostPort {
   readonly port: number;
 }
 
-/** The text is not an IP address or a domain name, or has no port where one is needed. */
+/** The host is invalid: bad text, a missing port where one is required, or an IP address of the wrong version. */
 export class HostError extends /* @__PURE__ */ TaggedError("HostError")<{ message: string }> {}
 
 /** The port is not a whole number from 0 to 65535. */
@@ -46,10 +46,12 @@ export class PortError extends /* @__PURE__ */ TaggedError("PortError")<{ messag
 const badHost = (message: string) => HostError.fail({ message });
 
 /**
- * Read a domain name: up to 253 characters, in labels of up to 63 letters, digits, `-` and `_`, the last
- * for names such as `_dmarc.example.com`. Convert names in other alphabets first: `new URL` does.
+ * Parse a domain name of up to 253 characters, without the final dot. Each label has up to 63 letters, digits,
+ * `-` and `_`, and cannot start or end with `-`. The `_` allows names such as `_dmarc.example.com`.
  *
- * A name that ends in a number, also as `0x7f`, is an error, because URLs read it as an IPv4 address.
+ * Convert a name in a non-Latin alphabet first, for example with `new URL`.
+ *
+ * A name whose last label is a number, such as `7` or `0x7f`, is a `HostError`, because URLs read it as IPv4.
  */
 export function parseDomain(text: string): Result<DomainName, HostError> {
   const name = text.toLowerCase();
@@ -61,14 +63,14 @@ export function parseDomain(text: string): Result<DomainName, HostError> {
   return valid ? Result.ok(name as DomainName) : badHost(`Not a domain name: ${quote(text)}`);
 }
 
-/** The name with a dot at the end, which says that it is complete. */
+/** The name with a final dot, which marks a fully qualified name. */
 export const toFullyQualified = (name: DomainName): DomainName =>
   (name.endsWith(".") ? name : `${name}.`) as DomainName;
 
-/** The name without a dot at the end. */
+/** The name without the final dot. */
 export const toRelative = (name: DomainName): DomainName => name.replace(/\.$/, "") as DomainName;
 
-/** Read an IP address, an IPv6 address in brackets, or a domain name. */
+/** Parse an IP address, an IPv6 address in brackets, or a domain name. Other text is a `HostError`. */
 export function parse(text: string): Result<Host, HostError> {
   const inside = /^\[(.*:.*)\]$/.exec(text)?.[1];
   const address = Ip.parse(inside ?? text);
@@ -79,24 +81,27 @@ export function parse(text: string): Result<Host, HostError> {
   });
 }
 
-/** Write a host, without brackets. */
+/** Format a host. An IPv6 address has no brackets. */
 export const format = (host: Host): string =>
   host.kind === "ip" ? Ip.format(host.address) : host.name;
 
-/** Read a port, without a sign or leading zeros. */
+/** Parse a port from 0 to 65535, without a sign or leading zeros. Other text is a `PortError`. */
 export function parsePort(text: string): Result<number, PortError> {
   return /^(0|[1-9]\d{0,4})$/.test(text) && Number(text) <= 65535
     ? Result.ok(Number(text))
     : PortError.fail({ message: `Not a port from 0 to 65535: ${quote(text)}` });
 }
 
-/** Put a host and a port together. */
+/** Combine a host and a port. A port that is not a whole number from 0 to 65535 is a `PortError`. */
 export const withPort = (host: Host, port: number): Result<HostPort, PortError> =>
   Number.isInteger(port) && port >= 0 && port <= 65535
     ? Result.ok({ host, port })
     : PortError.fail({ message: `A port goes from 0 to 65535, got ${port}` });
 
-/** Read `host:port`. IPv6 needs brackets, as in `[::1]:80`. */
+/**
+ * Parse `host:port`. IPv6 needs brackets, as in `[::1]:80`. The port is required. A bad host or a missing port is
+ * a `HostError`, and a bad port is a `PortError`.
+ */
 export function parseHostPort(text: string): Result<HostPort, HostError | PortError> {
   const [, before, after] = /^(\[[^\]]*\]|[^:]*):([^:]*)$/.exec(text) ?? [];
   if (before === undefined || after === undefined)
@@ -105,7 +110,7 @@ export function parseHostPort(text: string): Result<HostPort, HostError | PortEr
   return host.ok ? parsePort(after).map((port) => ({ host: host.value, port })) : host;
 }
 
-/** Write `host:port`, with IPv6 in brackets. */
+/** Format `host:port`, with brackets around IPv6. */
 export const formatHostPort = ({ host, port }: HostPort): string =>
   host.kind === "ip" && host.address.version === 6
     ? `[${format(host)}]:${port}`

@@ -1,11 +1,11 @@
 /**
- * What `Uint8Array` does not do itself: join, compare and search byte sequences, and read a `Blob`.
+ * Join, compare and search byte sequences, and read a `Blob`, which `Uint8Array` cannot do itself.
  *
- * Two arrays with the same bytes are not `===`, and no method tells you that they match. For secrets even the
- * obvious loop is wrong: it stops at the first difference, so the time it takes says how much was right.
- * `equalsConstantTime` looks at every byte.
+ * Two arrays with equal bytes are not `===`, and `Uint8Array` has no method that compares them. For secrets, a
+ * simple loop is also unsafe. The loop stops at the first difference, so its duration shows how many bytes
+ * matched. `equalsConstantTime` reads every byte of two arrays of equal length.
  *
- * For a copy of a range use the native `slice`, and `subarray` to share its memory.
+ * To copy a range, use the native `slice` method. To get a range that shares memory, use `subarray`.
  *
  * @example
  * ```ts
@@ -22,7 +22,7 @@ import { encodeHex } from "../_internal/codec.ts";
 import { Result, type AsyncResult } from "../result.ts";
 import { TaggedError } from "../tagged-error.ts";
 
-/** The host could not read the blob, for example a `File` that was changed after it was picked. */
+/** `fromBlob` could not read the blob. An example is a `File` that changed after the user selected it. */
 export class BlobReadError
   extends /* @__PURE__ */ TaggedError("BlobReadError")<{
     cause: unknown;
@@ -30,8 +30,8 @@ export class BlobReadError
   }> {}
 
 /**
- * Read a whole `Blob`, `File`, or anything with their `arrayBuffer()`, such as an R2 object or a
- * `Response`. For text, pass the bytes to `Utf8.decode`: `blob.text()` hides malformed UTF-8.
+ * Read all bytes of a `Blob`, a `File` or any object with an `arrayBuffer()` method, such as an R2 object or a
+ * `Response`. To get text, pass the bytes to `Utf8.decode`. `blob.text()` hides malformed UTF-8.
  */
 export const fromBlob = (
   blob: Pick<Blob, "arrayBuffer">,
@@ -53,16 +53,16 @@ export const concat = (parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> =>
 };
 
 /**
- * Whether both have the same bytes. It stops at the first difference, which reveals how much matched:
- * for signatures, tokens and digests use {@link equalsConstantTime}.
+ * Whether `a` and `b` have equal bytes. `equals` stops at the first difference, so its duration shows how many
+ * bytes matched. For signatures, tokens and digests, use {@link equalsConstantTime}.
  */
 export const equals = (a: Uint8Array, b: Uint8Array): boolean =>
   a.length === b.length && matchesAt(a, b, 0);
 
 /**
- * Whether both have the same bytes, looking at every byte wherever they differ, so the time taken does
- * not help guess a secret. The length is not hidden. JavaScript cannot fully guarantee constant time:
- * to check a MAC, prefer `crypto.subtle.verify`.
+ * Whether `a` and `b` have equal bytes. For equal lengths, the function reads every byte, so its duration does
+ * not help an attacker guess a secret. Arrays of different lengths return `false` at once, which reveals the
+ * length. JavaScript cannot fully guarantee constant time. To check a MAC, prefer `crypto.subtle.verify`.
  */
 export const equalsConstantTime = (a: Uint8Array, b: Uint8Array): boolean => {
   if (a.length !== b.length) return false;
@@ -71,7 +71,7 @@ export const equalsConstantTime = (a: Uint8Array, b: Uint8Array): boolean => {
   return difference === 0;
 };
 
-/** Order by byte value, for `sort`. A prefix comes before the longer array. */
+/** Compare by byte value, for `sort`. An array that is a prefix of another array comes first. */
 export const compare = (a: Uint8Array, b: Uint8Array): -1 | 0 | 1 => {
   const shared = Math.min(a.length, b.length);
   for (let i = 0; i < shared; i++) {
@@ -89,9 +89,10 @@ export const endsWith = (bytes: Uint8Array, suffix: Uint8Array): boolean =>
   suffix.length <= bytes.length && matchesAt(bytes, suffix, bytes.length - suffix.length);
 
 /**
- * Where the sequence `needle` first appears, or `undefined`. The native `indexOf` finds one byte only.
+ * The index where the sequence `needle` first appears in `bytes`, or `undefined` when it does not appear. The
+ * native `indexOf` method finds only a single byte.
  *
- * @param from - Where to start looking. Negative counts from the end.
+ * @param from - The index where the search starts. A negative number counts from the end. Default: 0.
  */
 export const indexOf = (bytes: Uint8Array, needle: Uint8Array, from = 0): number | undefined => {
   const start = from < 0 ? Math.max(0, bytes.length + from) : Math.min(from, bytes.length);
@@ -109,7 +110,7 @@ export const indexOf = (bytes: Uint8Array, needle: Uint8Array, from = 0): number
   return undefined;
 };
 
-/** Read the bytes as one unsigned big-endian integer. No bytes is `0n`. */
+/** Read the bytes as one unsigned big-endian integer. An empty array gives `0n`. */
 export const toBigInt = (bytes: Uint8Array): bigint =>
   bytes.length === 0 ? 0n : BigInt(`0x${encodeHex(bytes)}`);
 

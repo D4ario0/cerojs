@@ -1,14 +1,16 @@
 /**
- * The Web Crypto of the platform. Every operation in `cerojs/crypto` takes a `provider`, for tests and
- * for hosts that keep it somewhere other than `globalThis.crypto`, which is the default.
+ * The Web Crypto of the platform.
  *
+ * Most operations in `cerojs/crypto` that use Web Crypto take a `provider`. Use it in tests, or on a host that
+ * does not have Web Crypto at `globalThis.crypto`, which is the default. `SecureRandom`, `ChaCha20` and `Sha3`
+ * take no `provider`.
  * @module
  */
 
 import { Result } from "../result.ts";
 import { CryptoError } from "./errors.ts";
 
-/** For what creates or reads keys. */
+/** The options of functions that create or read keys. */
 export interface KeyOptions {
   /** Allow the secret or private key to be exported or wrapped. `false` by default. */
   readonly extractable?: boolean;
@@ -16,7 +18,10 @@ export interface KeyOptions {
   readonly provider?: Crypto;
 }
 
-/** The provider, or `globalThis.crypto`. It fails without `subtle`, as in a page served over HTTP. */
+/**
+ * `provider`, or `globalThis.crypto` by default. It is a `CryptoError` when the object has no `subtle`, as in a
+ * page served over HTTP.
+ */
 export const get = (provider: Crypto = globalThis.crypto): Result<Crypto, CryptoError> =>
   provider?.subtle
     ? Result.ok(provider)

@@ -2,7 +2,7 @@ import { Result, type AsyncResult } from "../../result.ts";
 import type { CryptoError } from "../errors.ts";
 import { check, fitsKey, input, run } from "../../_internal/crypto.ts";
 
-/** An algorithm of JWT, as Web Crypto calls it. */
+/** A JWT algorithm, as the parameters that Web Crypto takes to import a key and to verify. */
 interface Algorithm {
   readonly import:
     | RsaHashedImportParams
@@ -14,7 +14,7 @@ interface Algorithm {
 
 const CURVES: Record<string, string> = { "256": "P-256", "384": "P-384", "512": "P-521" };
 
-/** `undefined` for one that we do not have, such as `none`. */
+/** The parameters for the JWT algorithm `name`, or `undefined` for an unsupported name, such as `none`. */
 export function algorithm(name: string): Algorithm | undefined {
   // Two names for the same: the second is that of RFC 9864.
   if (name === "EdDSA" || name === "Ed25519")
@@ -47,7 +47,7 @@ type KeyDetails = KeyAlgorithm & {
   readonly modulusLength?: number;
 };
 
-/** Whether this is a key for the algorithm. The key says which one it is for, and the token must agree. */
+/** Whether `key` is a key for this algorithm. The algorithm that the token names must match the key. */
 export function fits(key: CryptoKey, { import: wanted }: Algorithm): boolean {
   const { name, hash, namedCurve } = key.algorithm as KeyDetails;
   const { hash: wantedHash, namedCurve: wantedCurve } = wanted as {
@@ -61,7 +61,7 @@ export function fits(key: CryptoKey, { import: wanted }: Algorithm): boolean {
 export const isStrong = (key: CryptoKey): boolean =>
   ((key.algorithm as KeyDetails).modulusLength ?? 2048) >= 2048;
 
-/** A key that can never verify a JWT is a `CryptoError`, since it is not a problem of the token. */
+/** A key that can never verify a JWT is a `CryptoError`, because the fault is not in the token. */
 export const checkKey = (key: CryptoKey): Result<void, CryptoError> =>
   Result.gen(function* () {
     const operation = "Jwt.verify";

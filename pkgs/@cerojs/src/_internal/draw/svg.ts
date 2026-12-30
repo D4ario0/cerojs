@@ -1,17 +1,23 @@
 import { check, printable, type Rect } from "./common.ts";
 
 export interface SvgBase {
-  /** Empty space around the code, in modules. Scanners need it. */
+  /** Empty space around the code, in modules: a whole number, 0 or more. Scanners need this space. */
   readonly margin?: number;
-  /** Width of the whole image in pixels, margin included. Use this or `scale`. */
+  /**
+   * Width of the whole image in pixels, margin included: a number above 0. Give `size` or `scale`, not both.
+   * Unset by default.
+   */
   readonly size?: number;
-  /** Pixels for each module. */
+  /** Pixels for each module: a number above 0. Give `scale` or `size`, not both. */
   readonly scale?: number;
-  /** Any CSS color, also `currentColor`. Black by default. */
+  /** The color of the code: any CSS color, such as `currentColor`. `#000` (black) by default. */
   readonly color?: string;
-  /** Any CSS color, or `transparent`. White by default: scanners need the contrast. */
+  /**
+   * The color behind the code: any CSS color, or `"transparent"`. `#fff` (white) by default. Scanners need
+   * contrast with `color`.
+   */
   readonly background?: string;
-  /** What screen readers say, and browsers show on hover. */
+  /** The text that screen readers announce and that browsers show on hover. No title by default. */
   readonly title?: string;
 }
 

@@ -9,7 +9,7 @@ export interface Address {
   readonly bytes: Uint8Array;
 }
 
-/** Every address that starts with the same `prefix` bits. The bits after them are zero in `address`. */
+/** A range: every address with the same first `prefix` bits. The later bits of `address` are zero. */
 export interface Network {
   readonly address: Address;
   readonly prefix: number;
@@ -18,7 +18,10 @@ export interface Network {
 /** The text or the bytes are not an IP address. */
 export class IpError extends /* @__PURE__ */ TaggedError("IpError")<{ message: string }> {}
 
-/** Not an address with a prefix, such as `10.0.0.0/8`, or a network with bits set after its prefix. */
+/**
+ * An invalid address with a prefix or netmask. Causes: bad text, a prefix out of range, a netmask with a
+ * gap, a wrong byte length, and a network with bits set after its prefix.
+ */
 export class CidrError extends /* @__PURE__ */ TaggedError("CidrError")<{ message: string }> {}
 
 export const badCidr = (message: string) => CidrError.fail({ message });
@@ -60,7 +63,10 @@ export const addressOf = (bytes: Uint8Array): Address => ({
   bytes,
 });
 
-/** Read an address, such as `192.0.2.1`, `2001:db8::1` or `::ffff:192.0.2.1`. */
+/**
+ * Parse an address, such as `192.0.2.1`, `2001:db8::1` or `::ffff:192.0.2.1`. Other text is an `IpError`, including
+ * brackets, a port, a zone such as `%eth0`, or a leading zero in IPv4.
+ */
 export function parse(text: string): Result<Address, IpError> {
   const bytes = text.length > 45 ? undefined : text.includes(":") ? ipv6(text) : ipv4(text);
   return bytes
@@ -68,7 +74,7 @@ export function parse(text: string): Result<Address, IpError> {
     : IpError.fail({ message: `Not an IP address: ${quote(text)}` });
 }
 
-/** Put an address and a prefix together, if its version has that prefix. */
+/** Combine an address and a prefix, if the prefix is in range for the IP version. */
 export const withPrefix = (address: Address, prefix: number): Result<Network, CidrError> =>
   inRange(address, prefix)
     ? Result.ok({ address, prefix })
@@ -79,7 +85,7 @@ export const withPrefix = (address: Address, prefix: number): Result<Network, Ci
 const inRange = ({ bytes }: Address, prefix: number) =>
   Number.isInteger(prefix) && prefix >= 0 && prefix <= bytes.length * 8;
 
-/** Read an address and a prefix, whatever bits come after it. */
+/** Parse an address and a prefix. The address can have bits set after the prefix. */
 export function parseCidr(text: string): Result<Network, CidrError> {
   const [, before = "", after = ""] = /^([^/]*)\/(0|[1-9]\d{0,2})$/.exec(text) ?? [];
   const address = parse(before);

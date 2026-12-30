@@ -2,7 +2,7 @@ import { nodeCrypto } from "../../_internal/node-crypto.ts";
 import { Result } from "../../result.ts";
 import type { Fields } from "./fields.ts";
 
-/** What we use of `X509Certificate`, which Node has in full since 26.14. */
+/** The part of `X509Certificate` that cerojs uses. Node has all of it since 26.14. */
 interface NativeCertificate {
   readonly version: number;
   readonly serialNumber: string;
@@ -24,7 +24,7 @@ interface NativeCertificate {
 export type NativeX509 = new (der: Uint8Array) => NativeCertificate;
 
 /**
- * The `X509Certificate` of Node, or `undefined` where it is missing or lacks the extensions: browsers,
+ * The `X509Certificate` of Node, or `undefined` where it is missing or has no `extensions` or `tbs`: browsers,
  * Workers and Node before 26.14.
  */
 export function nativeX509(): NativeX509 | undefined {
@@ -39,9 +39,9 @@ const plain = (bytes: Uint8Array): Uint8Array =>
   new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 /**
- * The fields as Node reads them, or `undefined` if it refuses the certificate. OpenSSL accepts impossible
- * dates, signature algorithms that disagree and more, so `checked` comes from our own reader, whose rules
- * decide on every platform. test/x509.test.ts compares both on broken certificates.
+ * The fields as Node reads them, or `undefined` if Node rejects the certificate. OpenSSL accepts impossible
+ * dates, mismatched signature algorithms and more. So `checked` comes from the cerojs reader, whose rules apply
+ * on every platform. test/x509.test.ts compares both on broken certificates.
  */
 export function fromNode(
   X509Certificate: NativeX509,

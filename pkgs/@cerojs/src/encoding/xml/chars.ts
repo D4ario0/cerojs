@@ -18,7 +18,7 @@ const INVALID_CHAR =
 // Runs first because it is fast on valid text: the lookarounds above are not.
 const INVALID_CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/;
 
-/** The first character that XML cannot hold, with a message that names it. */
+/** The first character in `text` that XML forbids, with a message that names the character. */
 export function findInvalid(text: string): { index: number; message: string } | undefined {
   if (!INVALID_CONTROL.test(text) && text.isWellFormed()) return undefined;
   const found = INVALID_CHAR.exec(text);

@@ -1,12 +1,16 @@
 /**
- * Work through data that arrives over time or does not fit in memory: a request or response body, a large
- * file, a long list of requests.
+ * Work with data that arrives over time or does not fit in memory. Examples are a request or response body,
+ * a large file, and a long list of requests.
  *
- * `await request.text()` is fine until someone uploads 2 GB, and a Worker has 128 MB. With a stream you write
- * the same steps, such as `map`, `filter` and `chunks`, and only the piece in hand is in memory.
+ * `await request.text()` fails when someone uploads 2 GB to a Worker with 128 MB of memory. A `Stream` offers steps
+ * such as `map`, `filter` and `chunks`, and holds only the current pieces in memory.
  *
- * The hard parts are done: a line or a character cut in two between pieces, a reader slower than the source, a
- * failure in the middle, and closing the source when you stop early.
+ * The stream handles these cases for you:
+ *
+ * - a line or a character split between two pieces,
+ * - a reader that is slower than the source,
+ * - a failure in the middle, and
+ * - closing the source when you stop early.
  *
  * @example
  * ```ts
@@ -27,7 +31,7 @@ import { Utf8Error, encode } from "../encoding/utf8.ts";
 import { Result, type AsyncResult } from "../result.ts";
 import { TaggedError } from "../tagged-error.ts";
 
-/** What a stream can read: an array, a generator, a `ReadableStream`, another stream, or a body that is `null`. */
+/** The input of a stream: an iterable, an async iterable (such as a `ReadableStream` or a `Stream`), or `null`. */
 export type Source<T> = AsyncIterable<T> | Iterable<T> | null | undefined;
 
 type ValueOf<R> = Result.InferValue<Awaited<R>>;
@@ -35,25 +39,25 @@ type ErrorOf<R> = Result.InferError<Awaited<R>>;
 type ItemOf<S> = S extends null | undefined ? never : S extends Source<infer T> ? T : never;
 
 /**
- * What reading a source can fail with: that of its items, and a `ReadError` for a `ReadableStream`. By its method,
- * since each runtime declares its own `ReadableStream`.
+ * The errors of reading a source: the errors of its items, plus `ReadError` for a `ReadableStream`. The type detects
+ * a `ReadableStream` by `getReader`, because each runtime declares its own `ReadableStream`.
  */
 export type SourceError<S> =
   | ErrorOf<ItemOf<S>>
   | (S extends { getReader(...args: any): unknown } ? ReadError : never);
 
-/** A `ReadableStream`, such as the body of a request, broke while it was read: the connection was lost, or it is locked. */
+/** A read of a `ReadableStream` failed, such as for a dropped connection or a stream locked by another reader. */
 export class ReadError
   extends /* @__PURE__ */ TaggedError("ReadError")<{
     message: string;
     cause: unknown;
   }> {}
 
-/** Whether it is a `ReadableStream`, whose failures come from outside and are not a bug of a generator. */
+/** Whether `source` is a `ReadableStream`. Its failures come from outside, not from a bug in a generator. */
 export const isReadable = (source: unknown): boolean =>
   typeof (source as { getReader?: unknown } | null | undefined)?.getReader === "function";
 
-/** Thrown inside the generators to end a stream with an expected failure. Never leaves this file. */
+/** The generators throw this class to end a stream with an expected failure. It never leaves this file. */
 class Failure {
   readonly error: unknown;
   constructor(error: unknown) {
@@ -61,14 +65,14 @@ class Failure {
   }
 }
 
-/** The value of a result, or the item itself if it is not one. A failed result ends the stream. */
+/** The value of a result, or the item itself if it is not a result. A failed result ends the stream. */
 function unwrap(item: unknown): any {
   if (!Result.isResult(item)) return item;
   if (!item.ok) throw new Failure(item.error);
   return item.value;
 }
 
-/** A count that makes no sense, such as `take(-1)` or `chunks(0)`. The stream ends with it, and reads nothing. */
+/** An invalid count, such as `take(-1)` or `chunks(0)`. The stream fails with this error and reads nothing. */
 export class InvalidCount
   extends /* @__PURE__ */ TaggedError("InvalidCount")<{
     count: number;
@@ -76,8 +80,8 @@ export class InvalidCount
   }> {}
 
 /**
- * `never` for a literal that is right, as in `chunks(100)`, so that it adds no failure to handle. `Zero` is
- * whether 0 is one of them.
+ * `never` for a valid literal count, as in `chunks(100)`, so no `InvalidCount` appears in the error type. `Zero`
+ * sets whether 0 is a valid count.
  */
 type CountError<N extends number, Zero extends boolean> = number extends N
   ? InvalidCount
@@ -89,7 +93,7 @@ type CountError<N extends number, Zero extends boolean> = number extends N
         : InvalidCount
       : never;
 
-/** Ends the stream if the count is wrong. For the start of a generator. */
+/** End the stream if the count is invalid. Call it at the start of a generator. */
 function checkCount(name: string, count: number, least: number): void {
   if (Number.isSafeInteger(count) && count >= least) return;
   const message = `${name} must be a safe integer of at least ${least}, got ${count}`;
@@ -97,14 +101,19 @@ function checkCount(name: string, count: number, least: number): void {
 }
 
 /**
- * A sequence of values that arrive over time, and the errors it can end with.
+ * A sequence of values that arrive over time, with the errors that can end the sequence.
  *
- * Nothing runs until you read it with `toArray`, `forEach`, `reduce`, `first`, `partitionResults`,
- * `toReadable` or `for await`. Values are pulled one by one, so a slow reader slows the source down,
- * and stopping early closes the source.
+ * Nothing runs until you read the stream with `toArray`, `forEach`, `reduce`, `first`, `partitionResults`,
+ * `toReadable` or `for await`. The stream pulls values from the source on demand. So a slow reader slows the
+ * source, and an early stop closes the source.
  *
- * A callback can return a value, a `Result` or a promise of either. The first failure ends the stream
- * and is what reading it returns. An exception thrown by a callback is not caught.
+ * The callbacks of `map`, `tap`, `scan`, `reduce`, `forEach` and `partitionResults` can return a value, a
+ * `Result` or a promise of either. The first failure ends the stream, and the read returns that failure.
+ * `partitionResults` instead collects the failures of its callback. The stream does not catch exceptions thrown by a
+ * callback.
+ *
+ * Each read starts from the source again. You can read a `ReadableStream`, such as a body, only once. A second
+ * read finds the `ReadableStream` empty.
  */
 export class Stream<Value, Err = never> {
   readonly #open: () => AsyncGenerator<Value, void, undefined>;
@@ -114,12 +123,12 @@ export class Stream<Value, Err = never> {
   }
 
   /**
-   * Read a source. `null`, as in `request.body` without a body, is an empty stream. Items that are
-   * results are unwrapped, and a failed one ends the stream. A `ReadableStream` that breaks, as when a connection
-   * drops halfway through a body, is a `ReadError`.
+   * Read a source. A `null` source, such as `request.body` without a body, is an empty stream. The stream unwraps
+   * items that are results, and a failed result ends the stream. A `ReadableStream` that fails during a read, such
+   * as after a dropped connection, is a `ReadError`.
    *
-   * @param onThrow - Turns an exception of the source into the failure, instead of the `ReadError`. Without it, what
-   *   a generator of yours throws goes on as it is.
+   * @param onThrow - Turns an exception of the source into the failure, also for a `ReadableStream` instead of
+   *   `ReadError`. Without `onThrow`, an exception from your generator propagates unchanged.
    */
   static from<S extends Source<any>>(source: S): Stream<ValueOf<ItemOf<S>>, SourceError<S>>;
   static from<S extends Source<any>, E>(
@@ -143,8 +152,8 @@ export class Stream<Value, Err = never> {
   }
 
   /**
-   * Read several sources at once and take values as they arrive, whichever comes first. Each source has
-   * one value waiting at most. A failure in any of them ends the stream and closes the others.
+   * Read several sources at once, and yield values in arrival order. The stream requests at most one value at a time
+   * from each source. A failure in one source ends the stream and closes the other sources.
    */
   static merge<Sources extends readonly Source<any>[]>(
     ...sources: Sources
@@ -155,10 +164,11 @@ export class Stream<Value, Err = never> {
   // -- changing it --------------------------------------------------------------------------------------
 
   /**
-   * Turn each value into another.
+   * Turn each value into another value.
    *
-   * @param options - `concurrency` runs the callback on several values at once, one by default. Values
-   *   still come out in order. When the stream ends early, calls already running are not cancelled.
+   * @param options - `concurrency` is the number of callback calls that run at the same time, 1 by default. The
+   *   output keeps the source order. When the stream ends early, running calls are not cancelled. A `concurrency`
+   *   that is not a safe integer of at least 1 is an `InvalidCount`.
    *
    * @example
    * ```ts
@@ -181,7 +191,7 @@ export class Stream<Value, Err = never> {
     });
   }
 
-  /** Keep the values that pass a test. */
+  /** Keep the values that pass the test. */
   filter<Kept extends Value>(
     test: (value: Value, index: number) => value is Kept,
   ): Stream<Kept, Err>;
@@ -194,7 +204,7 @@ export class Stream<Value, Err = never> {
     });
   }
 
-  /** Turn each value into a list or stream, and read them one after another. */
+  /** Turn each value into a list or stream, and yield the items of each result in order. */
   flatMap<S extends Source<any>>(
     transform: (value: Value, index: number) => S,
   ): Stream<ValueOf<ItemOf<S>>, Err | SourceError<S>> {
@@ -205,7 +215,7 @@ export class Stream<Value, Err = never> {
     });
   }
 
-  /** Do something with each value and pass it on, once that has finished. A failure ends the stream. */
+  /** Run `action` on each value, wait for it to finish, then pass the value on. A failure ends the stream. */
   tap<R>(action: (value: Value, index: number) => R): Stream<Value, Err | ErrorOf<R>> {
     const open = this.#open;
     return new Stream(async function* () {
@@ -217,7 +227,10 @@ export class Stream<Value, Err = never> {
     });
   }
 
-  /** The first `count` values. The source is closed after them, without reading one more. */
+  /**
+   * The first `count` values. The stream then closes the source without reading another value. A `count` that is
+   * not a safe integer of at least 0 is an `InvalidCount`.
+   */
   take<const N extends number>(count: N): Stream<Value, Err | CountError<N, true>> {
     const open = this.#open;
     return new Stream(async function* () {
@@ -231,7 +244,7 @@ export class Stream<Value, Err = never> {
     });
   }
 
-  /** Everything after the first `count` values. */
+  /** All values after the first `count` values. A `count` that is not a safe integer of at least 0 is an `InvalidCount`. */
   drop<const N extends number>(count: N): Stream<Value, Err | CountError<N, true>> {
     const open = this.#open;
     return new Stream(async function* () {
@@ -241,12 +254,12 @@ export class Stream<Value, Err = never> {
     });
   }
 
-  /** Pair each value with its position, from 0: `[index, value]`. After a `filter`, it numbers what is left. */
+  /** Pair each value with its position, from 0: `[index, value]`. After a `filter`, only the kept values count. */
   enumerate(): Stream<[index: number, value: Value], Err> {
     return this.map((value, index) => [index, value]) as Stream<[number, Value], Err>;
   }
 
-  /** Pair each value with the one at the same position in another source. Ends with the shorter one. */
+  /** Pair each value with the value at the same position in `other`. The stream ends with the shorter input. */
   zip<S extends Source<any>>(other: S): Stream<[Value, ValueOf<ItemOf<S>>], Err | SourceError<S>> {
     const open = this.#open;
     return new Stream(async function* () {
@@ -263,7 +276,7 @@ export class Stream<Value, Err = never> {
     });
   }
 
-  /** Like `reduce`, with every step: `scan((total, n) => total + n, 0)` turns 1, 2, 3 into 1, 3, 6. */
+  /** Like `reduce`, but yield each step: `scan((total, n) => total + n, 0)` turns 1, 2, 3 into 1, 3, 6. */
   scan<Total, R>(
     combine: (
       total: Total,
@@ -281,7 +294,10 @@ export class Stream<Value, Err = never> {
     });
   }
 
-  /** Group values into arrays of `size`, to work in batches. The last one can be shorter. */
+  /**
+   * Group values into arrays of `size`, to work in batches. The last array can be shorter. A `size` that is not a
+   * safe integer of at least 1 is an `InvalidCount`.
+   */
   chunks<const N extends number>(size: N): Stream<Value[], Err | CountError<N, false>> {
     const open = this.#open;
     return new Stream(async function* () {
@@ -301,7 +317,7 @@ export class Stream<Value, Err = never> {
 
   /**
    * Decode bytes as UTF-8, including characters cut in two between pieces. Malformed text ends the
-   * stream with a `Utf8Error`. A leading byte order mark is dropped.
+   * stream with a `Utf8Error`. The decoder drops a leading byte order mark.
    */
   decodeText(this: Stream<Uint8Array, Err>): Stream<string, Err | Utf8Error> {
     const open = this.#open;
@@ -329,8 +345,8 @@ export class Stream<Value, Err = never> {
   }
 
   /**
-   * Split text into lines, at any kind of line break, wherever the pieces were cut. A final break does
-   * not add an empty line.
+   * Split text into lines at `\n`, `\r\n` or `\r`, even when a piece boundary cuts a line. A final line break does
+   * not add an empty line. A line stays in memory until its line break arrives, with no length limit.
    */
   lines(this: Stream<string, Err>): Stream<string, Err> {
     const open = this.#open;
@@ -340,7 +356,7 @@ export class Stream<Value, Err = never> {
       let afterReturn = false;
       for await (const text of open()) {
         if (!text) continue;
-        // The \n of a \r\n that was cut in two: its line is already out.
+        // The \n of a \r\n that was cut in two: the line before the \r is already yielded.
         let start = afterReturn && text[0] === "\n" ? 1 : 0;
         breaks.lastIndex = start;
         for (let found = breaks.exec(text); found; found = breaks.exec(text)) {
@@ -357,7 +373,7 @@ export class Stream<Value, Err = never> {
 
   // -- reading it ---------------------------------------------------------------------------------------
 
-  /** Read everything into an array. */
+  /** Read all values into an array. All values must fit in memory, so for large data use `forEach` or `reduce`. */
   toArray(): AsyncResult<Value[], Err> {
     return this.reduce<Value[], Value[]>((all, value) => {
       all.push(value);
@@ -365,7 +381,7 @@ export class Stream<Value, Err = never> {
     }, []);
   }
 
-  /** Do something with each value, one after another. The first failure stops it. */
+  /** Run `action` on each value, one after another. The first failure stops the read. */
   forEach<R>(action: (value: Value, index: number) => R): AsyncResult<void, Err | ErrorOf<R>> {
     return this.#read(async (values) => {
       let index = 0;
@@ -373,7 +389,7 @@ export class Stream<Value, Err = never> {
     });
   }
 
-  /** Combine all values into one. */
+  /** Combine all values into one total, starting from `initial`. */
   reduce<Total, R>(
     combine: (
       total: Total,
@@ -390,7 +406,7 @@ export class Stream<Value, Err = never> {
     });
   }
 
-  /** The first value, or `undefined` if there is none. The source is closed after it. */
+  /** The first value, or `undefined` for an empty stream. The stream closes the source after the first value. */
   first(): AsyncResult<Value | undefined, Err> {
     return this.take(1)
       .toArray()
@@ -398,8 +414,8 @@ export class Stream<Value, Err = never> {
   }
 
   /**
-   * Try something on every value and keep both outcomes, for example to report every bad row of an
-   * import. Only a failure of the stream itself ends it.
+   * Run `attempt` on every value, and collect both successes and failures, for example to report every bad row of
+   * an import. A failed result from `attempt` does not end the stream. Only a failure of the stream itself does.
    *
    * @example
    * ```ts
@@ -427,9 +443,9 @@ export class Stream<Value, Err = never> {
   }
 
   /**
-   * A `ReadableStream`, for `new Response(...)` or anything else that takes one. A response body needs
-   * bytes, so end a stream of text with `encodeText()`. A failure becomes the error of the
-   * `ReadableStream`, and cancelling it closes the source.
+   * Convert to a `ReadableStream`, such as for `new Response(...)`. A response body needs bytes, so call
+   * `encodeText()` on a stream of text first. A failure becomes the error of the `ReadableStream`. Cancelling the
+   * `ReadableStream` closes the source.
    */
   toReadable(): ReadableStream<Value> {
     const values = this.#open();
@@ -453,8 +469,8 @@ export class Stream<Value, Err = never> {
   }
 
   /**
-   * Read with `for await`, one result per value. A failure is the last one. Inside `Result.fn`,
-   * `yield*` takes the value or stops there.
+   * Read with `for await`, one result per value. A failed result is the last item. Inside `Result.fn`, `yield*`
+   * takes the value, or stops the function with the failure.
    *
    * @example
    * ```ts
@@ -476,7 +492,7 @@ export class Stream<Value, Err = never> {
     }
   }
 
-  /** Read the values with `read`, and return its value or the failure that ended the stream. */
+  /** Pass the values to `read`, and return the value of `read` or the failure that ended the stream. */
   #read<T>(
     read: (values: AsyncGenerator<Value, void, undefined>) => Promise<T>,
   ): AsyncResult<T, any> {
@@ -492,8 +508,8 @@ export class Stream<Value, Err = never> {
 }
 
 /**
- * Close a generator. One that is still waiting for its source closes when that settles, which for an idle
- * connection may be never, so it is not awaited.
+ * Close a generator. A generator that waits for its source closes only when the source settles. An idle connection
+ * may never settle, so `close` does not await that generator.
  */
 async function close(values: AsyncGenerator<unknown>, waiting: boolean): Promise<void> {
   const closed = values.return(undefined);
@@ -536,7 +552,7 @@ async function* mapInTurn(
 
 type Outcome = { readonly value: unknown } | { readonly cause: unknown };
 
-/** Settle to an outcome instead of rejecting, so a call that fails early is not an unhandled rejection. */
+/** Resolve to an outcome instead of rejecting, so an early failed call is not an unhandled rejection. */
 const settle = async (run: () => unknown): Promise<Outcome> => {
   try {
     return { value: unwrap(await run()) };
@@ -545,7 +561,7 @@ const settle = async (run: () => unknown): Promise<Outcome> => {
   }
 };
 
-/** Keep up to `limit` calls running, and hand over their results in the order of the source. */
+/** Keep up to `limit` calls running, and yield their results in source order. */
 async function* mapTogether(
   source: AsyncGenerator<unknown>,
   transform: Transform,

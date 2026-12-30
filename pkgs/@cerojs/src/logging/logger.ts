@@ -4,40 +4,54 @@ import type { Level, LogRecord } from "./record.ts";
 import type { Sink } from "./sink.ts";
 import { consoleSink } from "./sink/console.ts";
 
-/** What you log next to the message. Any value works: errors, dates, maps and classes become plain data. */
+/**
+ * The fields you log with a message. Any value works: the logger converts errors, dates, maps and class instances
+ * to plain data.
+ *
+ * - Your own class: the logger reads only the own enumerable fields. It does not run `toJSON` or getters, so a
+ *   class with only private fields shows as `{}`. To choose what the class shows, use `Redacted.toLog`.
+ * - Bytes: show as their length.
+ * - A cycle: becomes `"[Circular]"`.
+ * - Nesting: stops at 32 levels, with `"[MaxDepth]"`.
+ * - `undefined`: the logger omits it.
+ */
 export type Fields = Readonly<Record<string, unknown>>;
 
-/** How the logger of the app works. All of it is optional. */
+/** The settings of `Logger.make`. All are optional. */
 export interface Settings {
   /**
-   * The lowest level written. Default: `"info"`, also for one that does not exist, such as a typo in a variable of
-   * the environment. The console says so.
+   * The lowest level that the logger writes. `"none"` writes nothing. Default: `"info"`.
+   *
+   * An unknown level, such as a typo in an environment variable, also gives `"info"`, with a `console.error`.
    */
   readonly level?: Level | "none";
-  /** Where to write, one or many. Default: `Sink.console()`. */
+  /** One sink or a list of sinks. Default: `Sink.console()`. */
   readonly sink?: Sink | readonly Sink[];
   /**
-   * Keeps the request alive until the sinks have sent their records. On Workers pass `waitUntil` from
-   * `cloudflare:workers`. Without it, what is still being sent when the response ends can be lost.
+   * A function that keeps the request alive until asynchronous sinks finish sending. On Workers, pass `waitUntil`
+   * from `cloudflare:workers`. Without it, you can lose records that are still in transit when the response ends.
    */
   readonly waitUntil?: (sending: Promise<void>) => void;
   /**
-   * Keys whose value becomes `[Redacted]`, at any depth. A string is the whole key in any case, a pattern
-   * matches part of it. It works by key only: a secret inside a message or an error's text is not found.
+   * Keys whose values become `[Redacted]`, at any depth. A string matches a whole key, ignoring case. A `RegExp`
+   * matches any part of a key. Only keys count: `redact` does not find a secret inside a message or an error text.
    */
   readonly redact?: readonly (string | RegExp)[];
-  /** Fields for every record. */
+  /** Fields that the logger adds to every record. */
   readonly fields?: Fields;
   /**
-   * Fields for the code that is running, read for every record, such as a request id kept in an
-   * `AsyncLocalStorage`, which on Workers needs the `nodejs_als` or `nodejs_compat` flag. They win over `fields`, and lose to those of `with` and of the call.
+   * Returns fields for the current execution, such as a request id from an `AsyncLocalStorage`. The logger calls it
+   * for every record. On Workers, `AsyncLocalStorage` needs the `nodejs_als` or `nodejs_compat` flag.
+   *
+   * For the same key, `context` wins over `fields`. The fields of `with` and of the log call win over `context`.
+   * If `context` throws, the logger writes the record without these fields and reports to `console.error`.
    */
   readonly context?: () => Fields | undefined;
 }
 
 /**
- * Writes records. A field is cut after 1,000 values, and says how many are missing. No method throws, and each one works on its own:
- * `const { info } = log`.
+ * Writes records. For each field, the logger writes at most 1,000 values and then notes how many are missing.
+ * No method throws, and you can call each method without the object: `const { info } = log`.
  */
 export interface Logger {
   trace(message: string, fields?: Fields): void;
@@ -46,16 +60,16 @@ export interface Logger {
   warn(message: string, fields?: Fields): void;
   error(message: string, fields?: Fields): void;
   fatal(message: string, fields?: Fields): void;
-  /** Write at a level that is only known when it runs. */
+  /** Write at a level that you choose at run time. */
   log(level: Level, message: string, fields?: Fields): void;
-  /** Whether a level is written. Ask before working out something expensive to log. */
+  /** Whether the logger writes records of `level`. Check it before you compute something expensive to log. */
   isEnabled(level: Level): boolean;
-  /** This logger with more fields on every record. */
+  /** A new logger that adds `fields` to every record. */
   with(fields: Fields): Logger;
-  /** This logger with a name added to `category`. */
+  /** A new logger with `name` added to `category`. */
   child(name: string): Logger;
   /**
-   * A callback for `tapError` that logs the failure under `error`, at `"warn"` unless you say otherwise:
+   * A callback for `tapError` that logs the failure under `error`. `level` defaults to `"warn"`:
    * `result.tapError(log.failure("Lookup failed"))`.
    */
   failure(message: string, level?: Level): (error: unknown) => void;
@@ -71,7 +85,7 @@ interface Config {
   readonly fields: Fields | undefined;
   readonly context: () => Fields | undefined;
   readonly waitUntil: ((sending: Promise<void>) => void) | undefined;
-  /** What is failing now. Each is reported once, until it works again. */
+  /** The sinks and callbacks that currently fail. The logger reports each one once, until it works again. */
   readonly reported: Set<unknown>;
 }
 
@@ -89,7 +103,7 @@ function make(settings: Settings = {}): Logger {
   for (const sink of sinks) known(sink.level ?? "trace", "trace");
   return build(
     {
-      // Nothing is worked out for a level that no sink takes.
+      // The logger builds no record for a level that no sink accepts.
       minimum: Math.max(RANKS[level], Math.min(...sinks.map(rankOf))),
       sinks,
       isSecret: secretKeys(redact),
@@ -103,7 +117,7 @@ function make(settings: Settings = {}): Logger {
   );
 }
 
-/** The lowest level that a sink takes: all of them for one that does not exist. */
+/** The rank of the lowest level of a sink. An unknown level counts as `trace`. */
 const rankOf = ({ level = "trace" }: Sink): number =>
   Object.hasOwn(RANKS, level) ? RANKS[level] : RANKS.trace;
 
@@ -230,7 +244,7 @@ function report(config: Config, source: unknown, what: string, cause: unknown): 
 }
 
 /**
- * Make the app's logger, once, in a module the others import.
+ * Make the logger of the app once, in a module that the other modules import.
  *
  * @example
  * ```ts

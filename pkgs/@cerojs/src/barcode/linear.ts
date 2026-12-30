@@ -1,14 +1,14 @@
 import type { Range, Renderer, TextSpan } from "./drawing.ts";
 
 export interface Encoded {
-  /** Of the bars and the spaces between them, in modules. The first is a bar. */
+  /** The widths of the bars and spaces in modules, alternating. The first width is a bar. */
   readonly widths: readonly number[];
   readonly text: string;
 }
 
-/** What every barcode made of bars shares. */
+/** The base class of every one-dimensional barcode. */
 export abstract class Linear {
-  /** What is printed under the bars. In EAN and UPC it includes the check digit. */
+  /** The text under the bars. For EAN and UPC, it includes the check digit. */
   readonly text: string;
   /** From left to right, without the margin: `true` is dark. */
   readonly modules: readonly boolean[];
@@ -26,7 +26,7 @@ export abstract class Linear {
     this.#spans = spans;
   }
 
-  /** Draw it, for example with `svg()`. It gives what the renderer gives. */
+  /** Draw the barcode with a renderer, such as `svg()`. `render` returns the result of the renderer. */
   render<Out>(renderer: Renderer<Out>): Out {
     return renderer.render({ modules: this.modules, guards: this.#guards, text: this.#spans });
   }

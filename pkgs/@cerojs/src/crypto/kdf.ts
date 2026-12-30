@@ -1,8 +1,9 @@
 /**
- * Derive the bytes of a key.
+ * Derive the bytes of a key from a secret or a password.
  *
- * One secret in the environment ends up signing sessions, encrypting exports and checking links, and when one
- * of them leaks it, all are lost. Derive a key for each purpose from it instead.
+ * Suppose that one secret signs sessions, encrypts exports and checks links. If that secret leaks, all three
+ * are lost. Instead, derive a separate key for each purpose from the secret. A leaked derived key then exposes
+ * only its own purpose.
  *
  * `hkdf` starts from a secret that is already random, such as a master key or the result of `KeyAgreement`.
  * `pbkdf2` starts from a password, and is slow on purpose.
@@ -34,7 +35,7 @@ import { Result, type AsyncResult } from "../result.ts";
 import type { CryptoError } from "./errors.ts";
 import * as WebCrypto from "./web-crypto.ts";
 
-/** What both functions take. */
+/** The options that `hkdf` and `pbkdf2` both take. */
 export interface Options {
   readonly salt: Uint8Array;
   /** SHA-256 by default. */
@@ -65,8 +66,10 @@ const derive = (
   });
 
 /**
- * Derive bytes from a random secret. Another `info` gives unrelated bytes. HKDF gives at most 255 times
- * the size of the hash: 8,160 bytes with SHA-256.
+ * Derive bytes from a random secret. A different `info` gives unrelated bytes. HKDF gives at most 255 times the
+ * size of the hash: 8,160 bytes with SHA-256. A bad `length` or `hash` is a `CryptoError`.
+ *
+ * `hkdf` is fast, so do not use it on a password. For a password, use `pbkdf2`.
  */
 export function hkdf(
   secret: Uint8Array,
@@ -77,10 +80,11 @@ export function hkdf(
 }
 
 /**
- * Derive bytes from a password, plain or `Redacted`.
+ * Derive bytes from a password, plain or `Redacted`. Use a new random `salt` of 16 bytes or more for each
+ * password, and store the `salt`. You need the same `salt`, `iterations` and `hash` to get the same bytes.
  *
- * On Cloudflare Workers more than 100,000 iterations may be a `CryptoError`: it is the default limit of workerd.
- * Miniflare does not apply it, so try it on a deployed Worker.
+ * On Cloudflare Workers, more than 100,000 iterations can give a `CryptoError`, because that is the default
+ * limit of workerd. Miniflare does not apply the limit, so test on a deployed Worker.
  */
 export const pbkdf2 = (
   password: string | Uint8Array | Redacted<string> | Redacted<Uint8Array>,

@@ -212,7 +212,7 @@ function fromPromise(promise: AnyPromise) {
   });
 }
 
-/** An AsyncResult of a result that is already there, for an async callback that was skipped. */
+/** An AsyncResult of a result that is already there, for an async callback that the chain skipped. */
 function alreadySettled(result: AnyResult) {
   return new AsyncResult<any, any>((resolve) => resolve(result as any));
 }
@@ -309,15 +309,16 @@ type FnResult<Args extends unknown[], T> = (
 /**
  * A promise that resolves to a {@link Result}.
  *
- * What an asynchronous function that can fail gives back. It is a real promise, so `await` it when you want the
- * `Result`. Before that you can already use `map`, `match` and the rest, without an `await` for each step.
+ * An asynchronous function that can fail returns an `AsyncResult`. It is a real promise, so `await` it when you
+ * want the `Result`. Before that you can already call `map`, `match` and the other methods, without an `await`
+ * for each step.
  *
  * @typeParam Value - The value available on success.
  * @typeParam Err - The expected failures carried by the result.
  *
  * @remarks
- * `Result.fromAsync` preserves promise rejections. Use `Result.try` to turn a rejection into a
- * failed result.
+ * `Result.fromAsync` does not catch: if its promise rejects, the `AsyncResult` rejects. Use `Result.try` to turn
+ * a rejection into a failed result.
  *
  * @example
  * ```ts
@@ -339,18 +340,19 @@ export class AsyncResult<Value, Err> extends Promise<OuterResult<Value, Err>> {
   }
 
   /**
-   * Utility getter to infer the value type of the result.
-   * Note: this getter does not hold any value, it's only used for type inference.
+   * The value type of the result, for type inference. The property does not exist at runtime.
    */
   declare $inferValue: Value;
 
   /**
-   * Utility getter to infer the error type of the result.
-   * Note: this getter does not hold any value, it's only used for type inference.
+   * The error type of the result, for type inference. The property does not exist at runtime.
    */
   declare $inferError: Err;
 
-  /** Delegate with `yield*` in `Result.gen` to await the result and stop on failure. */
+  /**
+   * In `Result.gen` or `Result.fn`, `yield*` waits for the result and gets its value. A failure stops the
+   * generator.
+   */
   *[Symbol.iterator](): Generator<{ error: Err; async: true }, Value, any> {
     return yield this as any;
   }
@@ -361,7 +363,7 @@ export class AsyncResult<Value, Err> extends Promise<OuterResult<Value, Err>> {
   }
 
   /**
-   * Identify this instance as an AsyncResult.
+   * Always `true`. To check a value you know nothing about, use {@link ResultFactory.isAsyncResult}.
    *
    * @category inspection
    */
@@ -370,7 +372,8 @@ export class AsyncResult<Value, Err> extends Promise<OuterResult<Value, Err>> {
   }
 
   /**
-   * Return the failure or `null` on success.
+   * Wait for the result, and get its error, or `null` for a success. Use it when you only care about what went
+   * wrong.
    *
    * @category inspection
    */
@@ -380,7 +383,17 @@ export class AsyncResult<Value, Err> extends Promise<OuterResult<Value, Err>> {
   }
 
   /**
-   * Return the success value or `null` on failure.
+   * Wait for the result, and get its value, or `null` for a failure. The error is lost, so use `getOrNull` when
+   * the reason does not matter. A value that is `null` looks the same as a failure.
+   *
+   * @example
+   * ```ts
+   * import type { AsyncResult } from "cerojs";
+   *
+   * declare function findNickname(id: number): AsyncResult<string, "offline">;
+   *
+   * const nickname = await findNickname(1).getOrNull(); // string | null
+   * ```
    *
    * @category inspection
    */
@@ -390,26 +403,21 @@ export class AsyncResult<Value, Err> extends Promise<OuterResult<Value, Err>> {
   }
 
   /**
-   * Retrieves the encapsulated value of the result, or a default value if the result is a failure.
+   * Wait for the result, and get its value, or `defaultValue` for a failure. The default can have another type.
    *
-   * @param defaultValue - The value to return if the result is a failure.
+   * JavaScript evaluates `defaultValue` before the call, also for a success. If the default is expensive to make,
+   * or depends on the error, use `getOrElse`.
    *
-   * @returns The encapsulated value if the result is successful, otherwise the default value.
-   *
-   * @example
-   * obtaining the value of a result, or a default value
-   * ```ts
-   * declare const result: AsyncResult<number, Error>;
-   *
-   * const value = await result.getOrDefault(0); // number
-   * ```
+   * @param defaultValue - What to resolve to for a failure.
    *
    * @example
-   * using a different type for the default value
    * ```ts
-   * declare const result: AsyncResult<number, Error>;
+   * import type { AsyncResult } from "cerojs";
    *
-   * const value = await result.getOrDefault("default"); // number | string
+   * declare function countOrders(): AsyncResult<number, "offline">;
+   *
+   * const count = await countOrders().getOrDefault(0); // number
+   * const label = await countOrders().getOrDefault("unknown"); // number | string
    * ```
    *
    * @category inspection
@@ -420,23 +428,20 @@ export class AsyncResult<Value, Err> extends Promise<OuterResult<Value, Err>> {
   }
 
   /**
-   * Retrieves the value of the result, or transforms the error using the `onFailure` callback into a value.
+   * Wait for the result, and get its value, or what `onFailure` makes from the error. `onFailure` runs only for a
+   * failure. It can be `async`.
    *
-   * @param onFailure - callback function which allows you to transform the error into a value. The callback can be async as well.
-   * @returns either the value if the result is successful, or the transformed error.
-   *
-   * @example
-   * transforming the error into a value
-   * ```ts
-   * declare const result: AsyncResult<number, Error>;
-   *
-   * const value = await result.getOrElse((error) => 0); // number
-   * ```
+   * @param onFailure - Gets the error and returns the value to use in its place. What `onFailure` throws rejects
+   * the promise.
    *
    * @example
-   * using an async callback
    * ```ts
-   * const value = await result.getOrElse(async (error) => 0); // number
+   * import type { AsyncResult } from "cerojs";
+   *
+   * declare function loadPrice(): AsyncResult<number, "offline" | "gone">;
+   * declare function cachedPrice(): Promise<number>;
+   *
+   * const price = await loadPrice().getOrElse(error => (error === "gone" ? 0 : cachedPrice()));
    * ```
    *
    * @category inspection
@@ -452,7 +457,20 @@ export class AsyncResult<Value, Err> extends Promise<OuterResult<Value, Err>> {
   }
 
   /**
-   * Resolve to the success value or reject with the stored error itself on failure.
+   * Wait for the result, and get its value, or reject with the error itself. With `getOrThrow`, the compiler does
+   * not make you handle the error. So use it only in scripts, or where a failure is a bug. In a test, `expectOk`
+   * from `cerojs/testing` gives a clearer message.
+   *
+   * @throws The error itself, even if it is not an `Error`.
+   *
+   * @example
+   * ```ts
+   * import type { AsyncResult } from "cerojs";
+   *
+   * declare function loadConfig(): AsyncResult<{ port: number }, "missing">;
+   *
+   * const config = await loadConfig().getOrThrow(); // a script cannot go on without it
+   * ```
    *
    * @category inspection
    */
@@ -463,7 +481,7 @@ export class AsyncResult<Value, Err> extends Promise<OuterResult<Value, Err>> {
 
   /**
    * Handle every outcome in one place, as `match` does on a `Result`. Resolves to what the matching
-   * case returns, and rejects if it throws.
+   * case returns, and rejects if that case throws.
    *
    * @example
    * ```ts
@@ -489,19 +507,22 @@ export class AsyncResult<Value, Err> extends Promise<OuterResult<Value, Err>> {
   }
 
   /**
-   * Run a side effect with the error and keep the failure: error logs, alerts, metrics. Successes
-   * skip `action` and pass through unchanged.
+   * Do something with the error and keep the failure: a log, an alert, a metric. A success skips it.
    *
-   * When `action` returns a `Result` or `AsyncResult` (or a promise of one), a failure there
-   * replaces the original one, as with Effect's `tapError`; a success there is discarded and the
-   * original failure kept. Any other return value is ignored. An exception thrown by `action`
-   * rejects the chain.
+   * If `action` returns a promise or an {@link AsyncResult}, the chain waits for it. If `action` gives a failed
+   * result, the error of that result replaces the original error. The chain ignores anything else that `action`
+   * gives. What `action` throws rejects the chain.
+   *
+   * @param action - Gets the error.
    *
    * @example
    * ```ts
-   * declare const amount: AsyncResult<number, Error>;
+   * import type { AsyncResult } from "cerojs";
    *
-   * amount.tapError(error => console.error("charge failed", error)); // AsyncResult<number, Error>
+   * declare function charge(cents: number): AsyncResult<string, "declined" | "offline">;
+   *
+   * const receipt = charge(500).tapError((error) => console.error("Charge failed", error));
+   * // AsyncResult<string, "declined" | "offline">
    * ```
    *
    * @category observation
@@ -520,21 +541,25 @@ export class AsyncResult<Value, Err> extends Promise<OuterResult<Value, Err>> {
   }
 
   /**
-   * Run a side effect with the success value and keep the value: server logs, metrics, audit
-   * records. Failures skip `action` and pass through unchanged.
+   * Do something with the value and keep it: a log, a metric, or a check that can fail. A failure skips it.
    *
-   * When `action` returns a `Result` or `AsyncResult` (or a promise of one), a failure there
-   * becomes the failure of the chain, as with Effect's `tap`; its success value is discarded.
-   * Any other return value is ignored. An exception thrown by `action` rejects the chain.
+   * If `action` returns a promise or an {@link AsyncResult}, the chain waits for it. If `action` gives a failed
+   * result, the chain fails with the error of that result. The chain ignores anything else that `action` gives.
+   * What `action` throws rejects the chain.
+   *
+   * @param action - Gets the value.
    *
    * @example
    * ```ts
-   * declare const amount: AsyncResult<number, Error>;
-   * declare function audit(amount: number): AsyncResult<void, AuditError>;
+   * import { TaggedError, type AsyncResult } from "cerojs";
+   *
+   * class OverLimit extends TaggedError("OverLimit") {}
+   * declare const amount: AsyncResult<number, "offline">;
+   * declare function checkLimit(amount: number): AsyncResult<void, OverLimit>;
    *
    * amount
-   *   .tap(value => console.log(`amount: ${value}`)) // AsyncResult<number, Error>
-   *   .tap(value => audit(value)); // AsyncResult<number, Error | AuditError>
+   *   .tap((value) => console.log("charging", value)) // AsyncResult<number, "offline">
+   *   .tap((value) => checkLimit(value)); // AsyncResult<number, "offline" | OverLimit>
    * ```
    *
    * @category observation
@@ -553,8 +578,28 @@ export class AsyncResult<Value, Err> extends Promise<OuterResult<Value, Err>> {
   }
 
   /**
-   * Fail with `onFail(value)` when `predicate` returns false for the success value.
-   * A type guard narrows the success type. Existing failures pass through unchanged.
+   * Keep the value only if it passes a check, and fail with your error if it does not. A failure skips it.
+   * If the check is a type guard, the value has the narrower type after it.
+   *
+   * `predicate` must be synchronous: an `async` function does not compile. For an asynchronous check, use `tap`
+   * with a function that returns a result.
+   *
+   * @param predicate - Whether to keep the value.
+   * @param onFail - Gets the value that did not pass, and returns the error. Return the error itself, with
+   * `make`, and not a result.
+   *
+   * @example
+   * ```ts
+   * import { TaggedError, type AsyncResult } from "cerojs";
+   *
+   * class Suspended extends TaggedError("Suspended")<{ id: number }> {}
+   * declare function findUser(id: number): AsyncResult<{ id: number; active: boolean }, "offline">;
+   *
+   * const active = findUser(1).filterOrFail(
+   *   user => user.active,
+   *   user => Suspended.make({ id: user.id }),
+   * ); // fails with "offline" | Suspended
+   * ```
    *
    * @category transformation
    */
@@ -577,7 +622,22 @@ export class AsyncResult<Value, Err> extends Promise<OuterResult<Value, Err>> {
   }
 
   /**
-   * Chain a Result or promised Result on success, preserving failures from either step.
+   * Run a next step that can fail too. You get its result, with the errors of both in the type. A failure skips it.
+   *
+   * `map` does this as well. `flatMap` takes only a function that returns a result, so it does not compile if you
+   * forget to return one. With more than two steps, `Result.fn` with a generator is easier to read.
+   *
+   * @param transform - Gets the value and returns a `Result`, an `AsyncResult` or a promise of a `Result`.
+   *
+   * @example
+   * ```ts
+   * import type { AsyncResult } from "cerojs";
+   *
+   * declare function findUser(id: number): AsyncResult<{ teamId: number }, "no user">;
+   * declare function findTeam(id: number): AsyncResult<{ name: string }, "no team">;
+   *
+   * const team = findUser(1).flatMap(user => findTeam(user.teamId)); // fails with "no user" | "no team"
+   * ```
    *
    * @category transformation
    */
@@ -591,63 +651,25 @@ export class AsyncResult<Value, Err> extends Promise<OuterResult<Value, Err>> {
   }
 
   /**
-   * Transforms the value of a successful result using the `transform` callback.
-   * The `transform` callback can also be a generator function or a function that
-   * returns other {@link Result} or {@link AsyncResult} instances, which will be returned
-   * as-is (the `Error` types will be merged). Conceptually, it is similar to `Array.flatMap`.
-   * This map operation will be ignored if the current result represents a failure.
+   * Turn the value into another one. A failure skips it and keeps its error.
    *
-   * @param transform - callback function to transform the value of the result. The callback can be async or a generator function as well.
-   * @returns a new {@linkcode AsyncResult} instance with the transformed value
+   * `transform` can return a plain value, a promise, a `Result` or an {@link AsyncResult}. For a returned result,
+   * you get that result, not one inside another. The type then has both errors. `transform` can also be a
+   * generator function, as in `Result.gen`.
    *
-   * > [!NOTE]
-   * > Any exceptions that might be thrown inside the `transform` callback are not caught, so it is your responsibility
-   * > to handle these exceptions. Use `Result.try` around the code that throws to get a failed result instead.
+   * What `transform` throws rejects the chain. Use `Result.try` around code that throws.
+   *
+   * @param transform - Gets the value and returns the next one.
    *
    * @example
-   * transforming the value of a result
    * ```ts
-   * declare const result: AsyncResult<number, Error>;
+   * import type { AsyncResult } from "cerojs";
    *
-   * const transformed = result.map((value) => value * 2); // AsyncResult<number, Error>
-   * ```
+   * declare function findUser(id: number): AsyncResult<{ teamId: number }, "no user">;
+   * declare function findTeam(id: number): AsyncResult<{ name: string }, "no team">;
    *
-   * @example
-   * returning a result instance
-   * ```ts
-   * declare const result: AsyncResult<number, Error>;
-   * declare function multiplyByTwo(value: number): Result<number, Error>;
-   *
-   * const transformed = result.map((value) => multiplyByTwo(value)); // AsyncResult<number, Error>
-   * ```
-   *
-   * @example
-   * doing an async transformation
-   * ```ts
-   * declare const result: AsyncResult<number, Error>;
-   *
-   * const transformed = result.map(async (value) => value * 2); // AsyncResult<number, Error>
-   * ```
-   *
-   * @example
-   * returning an async result instance
-   *
-   * ```ts
-   * declare const result: AsyncResult<number, Error>;
-   * declare function storeValue(value: number): AsyncResult<boolean, Error>;
-   *
-   * const transformed = result.map((value) => storeValue(value)); // AsyncResult<boolean, Error>
-   * ```
-   *
-   * @example
-   * using a generator function to transform the value
-   * ```ts
-   * function* doubleValue(value: number) {
-   *   return value * 2;
-   * }
-   *
-   * declare const result: AsyncResult<number, Error>;
-   * const transformed = result.map(doubleValue); // AsyncResult<number, Error>
+   * const teamId = findUser(1).map((user) => user.teamId); // AsyncResult<number, "no user">
+   * const team = teamId.map((id) => findTeam(id)); // fails with "no user" | "no team"
    * ```
    *
    * @category transformation
@@ -675,18 +697,20 @@ export class AsyncResult<Value, Err> extends Promise<OuterResult<Value, Err>> {
   }
 
   /**
-   * Transforms the encapsulated error of a failed result using the `transform` callback into a new error.
-   * This can be useful for instance to capture similar or related errors and treat them as a single higher-level error type
-   * @param transform - callback function to transform the error of the result.
-   * @returns new {@linkcode AsyncResult} instance with the transformed error.
+   * Change the error of a failure. A success skips it. Use it to turn the errors of a library or a lower layer
+   * into the one your caller should see.
+   *
+   * @param transform - Gets the error and returns the new one. Return the error itself, with `make`, and not a
+   * result. Keep the original in `cause`. What `transform` throws rejects the chain.
    *
    * @example
-   * transforming the error of a result
    * ```ts
-   * const result = Result.try(() => fetch("https://example.com"))
-   *  .flatMap((response) => Result.try(() => response.json() as Promise<Data>))
-   *  .mapError((error) => new FetchDataError("Failed to fetch data", { cause: error }));
-   * // AsyncResult<Data, FetchDataError>;
+   * import { TaggedError, type AsyncResult } from "cerojs";
+   *
+   * class CannotCharge extends TaggedError("CannotCharge")<{ cause: unknown }> {}
+   * declare function charge(cents: number): AsyncResult<string, "declined" | "offline">;
+   *
+   * const receipt = charge(500).mapError(cause => CannotCharge.make({ cause })); // fails with CannotCharge
    * ```
    *
    * @category transformation
@@ -707,30 +731,25 @@ export class AsyncResult<Value, Err> extends Promise<OuterResult<Value, Err>> {
   }
 
   /**
-   * Transforms a failed result using the `onFailure` callback into a successful result. Useful for falling back to
-   * other scenarios when a previous operation fails.
-   * The `onFailure` callback can also be a generator function or a function that
-   * returns other {@link Result} or {@link AsyncResult} instances, which will be returned as-is (much like Array.flatMap).
-   * After a recovery, logically, the result can only be a success. Therefore, the error type is set to `never`, unless
-   * the `onFailure` callback returns a result-instance with another error type.
+   * Turn a failure into a success, such as with a default or a second source. A success skips it.
    *
-   * @param onFailure - callback function to transform the error of the result. The callback can be async or a generator function as well.
-   * @returns a new successful {@linkcode AsyncResult} instance when the result represents a failure, or the original instance
-   * if it represents a success.
+   * `onFailure` can return a plain value, a promise, a `Result` or an {@link AsyncResult}, or be a generator
+   * function. If `onFailure` returns a plain value, the error type is `never`. If `onFailure` returns a result,
+   * the error type is that of the returned result.
    *
-   * > [!NOTE]
-   * > Any exceptions that might be thrown inside the `onFailure` callback are not caught, so it is your responsibility
-   * > to handle these exceptions. Use `Result.try` around the code that throws to get a failed result instead.
+   * What `onFailure` throws rejects the chain. Use `Result.try` around code that throws.
+   *
+   * @param onFailure - Gets the error and returns the value to use.
    *
    * @example
-   * transforming the error into a value
-   * Note: Since we recover after trying to persist in the database, we can assume that the `DbError` has been taken care
-   * of and therefore it has been removed from the final result.
    * ```ts
-   * declare function persistInDB(item: Item): AsyncResult<Item, DbError>;
-   * declare function persistLocally(item: Item): AsyncResult<Item, IOError>;
+   * import type { AsyncResult } from "cerojs";
    *
-   * persistInDB(item).recover(() => persistLocally(item)); // AsyncResult<Item, IOError>
+   * declare function readCache(key: string): AsyncResult<string, "miss">;
+   * declare function readDisk(key: string): AsyncResult<string, "offline">;
+   *
+   * readCache("theme").recover(() => "light"); // AsyncResult<string, never>
+   * readCache("theme").recover(() => readDisk("theme")); // AsyncResult<string, "offline">
    * ```
    *
    * @category recovery
@@ -765,7 +784,7 @@ export class AsyncResult<Value, Err> extends Promise<OuterResult<Value, Err>> {
   }
 
   /**
-   * Print-friendly representation of the `AsyncResult` instance.
+   * The text `"AsyncResult"`. It does not show the value or the error.
    *
    * @category conversion
    */
@@ -775,7 +794,7 @@ export class AsyncResult<Value, Err> extends Promise<OuterResult<Value, Err>> {
 }
 
 /**
- * Represents the outcome of an operation that can either succeed or fail.
+ * The outcome of an operation: a success with a value, or a failure with an error.
  */
 export class Result<Value, Err, Ok extends boolean = boolean> {
   private readonly _value: Value;
@@ -787,18 +806,16 @@ export class Result<Value, Err, Ok extends boolean = boolean> {
   }
 
   /**
-   * Utility getter to infer the value type of the result.
-   * Note: this getter does not hold any value, it's only used for type inference.
+   * The value type of the result, for type inference. The property does not exist at runtime.
    */
   declare $inferValue: Value;
 
   /**
-   * Utility getter to infer the error type of the result.
-   * Note: this getter does not hold any value, it's only used for type inference.
+   * The error type of the result, for type inference. The property does not exist at runtime.
    */
   declare $inferError: Err;
 
-  /** Delegate with `yield*` in `Result.gen` to unwrap success or stop on failure. */
+  /** In `Result.gen` or `Result.fn`, `yield*` gets the value of a success. A failure stops the generator. */
   *[Symbol.iterator](): Generator<{ error: Err; async: false }, Value, any> {
     return yield this as any;
   }
@@ -863,7 +880,8 @@ export class Result<Value, Err, Ok extends boolean = boolean> {
   }
 
   /**
-   * Whether it is a success. After you check it, TypeScript knows which of `value` and `error` is there.
+   * Whether the result is a success. After you check `ok`,
+   * TypeScript knows which of `value` and `error` is there.
    *
    * @example
    * ```ts
@@ -893,7 +911,7 @@ export class Result<Value, Err, Ok extends boolean = boolean> {
   }
 
   /**
-   * The value, or `null` for a failure. The error is lost, so use it when the reason does not matter.
+   * The value, or `null` for a failure. The error is lost, so use `getOrNull` when the reason does not matter.
    *
    * @category inspection
    */
@@ -920,10 +938,10 @@ export class Result<Value, Err, Ok extends boolean = boolean> {
   }
 
   /**
-   * The value, or what `onFailure` makes from the error. Unlike {@link Result.getOrDefault}, it runs only for a
-   * failure, and it knows which one.
+   * The value, or what `onFailure` makes from the error. `onFailure` runs only for a failure, and gets the error.
+   * {@link Result.getOrDefault} takes a fixed value instead.
    *
-   * When `onFailure` is an `async` function you get a promise in both cases.
+   * When `onFailure` is an `async` function, `getOrElse` returns a promise, also for a success.
    *
    * @param onFailure - Gets the error and returns the value to use in its place.
    *
@@ -951,8 +969,9 @@ export class Result<Value, Err, Ok extends boolean = boolean> {
   }
 
   /**
-   * The value, or throw the error. It goes around the check of the compiler, so keep it for scripts, and for
-   * where a failure is a bug. In a test, `expectOk` from `cerojs/testing` says more.
+   * The value, or throw the error. With `getOrThrow`, the compiler does not make you handle the error. So use it
+   * only in scripts, or where a failure is a bug. In a test, `expectOk` from `cerojs/testing` gives a clearer
+   * message.
    *
    * @throws The error itself, even if it is not an `Error`.
    *
@@ -974,19 +993,20 @@ export class Result<Value, Err, Ok extends boolean = boolean> {
   }
 
   /**
-   * Answer for every outcome in one place: `Ok` for a success, and a case for the tag of each error. It returns
-   * what the case returns.
+   * Answer for every outcome in one place: `Ok` for a success, and a case for the tag of each error. `match`
+   * returns what the case returns.
    *
-   * A missing case does not compile, and neither does one for an error that cannot happen. So when a step adds
+   * A missing case does not compile, and neither does a case for an error that cannot happen.
+   * So when a step adds
    * a failure, every `match` shows you where to handle it.
    *
-   * `Unknown` takes the errors you do not name, and those without a `_tag`. It gets an {@link Unknown}, with the
-   * original in `cause`. It also turns off the check for missing cases, so add it only when the rest really end
-   * the same way.
+   * `Unknown` takes the errors you do not name, and those without a `_tag`. The `Unknown` case gets an {@link
+   * Unknown}, with the original error in `cause`. The `Unknown` case also turns off the check for missing cases.
+   * So add it only when the other errors really end the same way.
    *
    * Exceptions thrown by a case are not caught.
    *
-   * @throws `TypeError` if an error reaches it without a case, which only happens in code without types.
+   * @throws `TypeError` if `match` has no case for the error, which only happens in code without types.
    *
    * @example
    * ```ts
@@ -1036,8 +1056,9 @@ export class Result<Value, Err, Ok extends boolean = boolean> {
   /**
    * Do something with the error and keep the failure: a log, an alert, a metric. A success skips it.
    *
-   * What `action` returns is ignored, with one exception: if it is a failed result, that failure replaces the
-   * original. An `async` action makes the chain an {@link AsyncResult}. Exceptions thrown by it are not caught.
+   * If `action` returns a failed result, the error of that result replaces the original error. The chain ignores
+   * anything else that `action` returns. An `async` action makes the chain an {@link AsyncResult}. `tapError`
+   * does not catch what `action` throws.
    *
    * @param action - Gets the error.
    *
@@ -1073,8 +1094,9 @@ export class Result<Value, Err, Ok extends boolean = boolean> {
   /**
    * Do something with the value and keep it: a log, a metric, or a check that can fail. A failure skips it.
    *
-   * What `action` returns is ignored, with one exception: if it is a failed result, the chain fails with it. An
-   * `async` action makes the chain an {@link AsyncResult}. Exceptions thrown by it are not caught.
+   * If `action` returns a failed result, the chain fails with the error of that result. The chain ignores
+   * anything else that `action` returns. An `async` action makes the chain an {@link AsyncResult}. `tap` does not
+   * catch what `action` throws.
    *
    * @param action - Gets the value.
    *
@@ -1281,11 +1303,11 @@ export class Result<Value, Err, Ok extends boolean = boolean> {
   /**
    * Turn a failure into a success, or try something else. A success skips it.
    *
-   * Return a value and no error is left in the type. Return another result and only its errors are left. To
+   * Return a value and the type keeps no error. Return another result and the type keeps only its errors. To
    * recover from one error, return the others as they were, with `Result.error(error)`.
    *
-   * It takes the same kinds of functions as {@link Result.map}: asynchronous ones give an {@link AsyncResult}.
-   * Exceptions thrown by `onFailure` are not caught.
+   * `onFailure` can be the same kinds of function as the `transform` of {@link Result.map}. An `async`
+   * `onFailure` gives an {@link AsyncResult}. `recover` does not catch what `onFailure` throws.
    *
    * @param onFailure - Gets the error, and returns a value or another result.
    *
@@ -1406,13 +1428,14 @@ export class ResultFactory {
    * Turn a result into a plain object, to return it from a Durable Object or service binding, or to
    * store or send it as JSON. {@link ResultFactory.deserialize} turns it back into a result.
    *
-   * The error keeps its tag, fields and message. Its `cause` and stack are dropped, so log them where
-   * the failure happened. The value and the fields must be data the boundary can carry.
+   * The error keeps its tag, fields and message. The plain object drops its `cause` and stack, so log them where
+   * the failure happened. The value and the fields must be data that RPC or JSON can carry.
    *
-   * A value of a `TaggedClass` or `TaggedEnum` is not. Send its data, and make it again on the other side:
+   * An instance of a `TaggedClass` or `TaggedEnum` is not such data. Send
+   * its data, and make it again on the other side:
    * `Result.serialize(plan.map(value => ({ ...value })))`, and `Result.deserialize(reply, [NotFound]).flatMap(Plan.from)`.
-   * With the value itself, `deserialize` does not compile. One deeper inside the value, or in a field of the error,
-   * is not checked.
+   * If the value itself is such an instance, the call to `deserialize` does not compile. TypeScript does not
+   * check for instances deeper inside the value, or in the fields of the error.
    *
    * @example
    * ```ts
@@ -1441,11 +1464,12 @@ export class ResultFactory {
    * Turn what {@link ResultFactory.serialize} returned back into a result, with real instances of your
    * error classes. A tag without a class in `errors` does not compile.
    *
-   * It checks the shape, not the value or the fields, so use it between Workers you deploy. Validate
-   * anything else with `Schema`.
+   * `deserialize` checks the shape of `data`, not the value or the error fields. So use it for data from Workers
+   * that you deploy. Check data from anywhere else with `Schema`.
    *
-   * If the data is not a serialized result, or its error is not in `errors`, it is a `DeserializeError`: the two
-   * sides disagree, for example during a deploy.
+   * The result fails with a `DeserializeError` in three cases: `data` is not a serialized result, `errors` has no
+   * class for the tag, or that class rejects the fields. The sender and the receiver then disagree, for example
+   * during a deploy.
    *
    * @param errors - The classes of the errors the result can fail with.
    *
@@ -1478,7 +1502,7 @@ export class ResultFactory {
   }
 
   /**
-   * Whether a value is a `Result`. An `AsyncResult` is not one until you `await` it.
+   * Whether a value is a `Result`. `false` for an `AsyncResult`: `await` it first.
    *
    * @category inspection
    */
@@ -1487,7 +1511,7 @@ export class ResultFactory {
   }
 
   /**
-   * Whether a value is an `AsyncResult`. Any other promise is not, even one that holds a `Result`.
+   * Whether a value is an `AsyncResult`. `false` for any other promise, even one that resolves to a `Result`.
    *
    * @category inspection
    */
@@ -1497,8 +1521,9 @@ export class ResultFactory {
 
   /**
    * Combine a list of results into one: a tuple of every value, or the first failure in list order.
-   * Takes results, async results and promises of results. With any of the last two it returns an
-   * {@link AsyncResult}, which waits for the whole list, so nothing is still running once it settles.
+   * `items` can hold results, async results and promises of results. If `items` holds an async result or a
+   * promise, `all` returns an {@link AsyncResult}. The `AsyncResult` waits for every item, even after a failed
+   * result. If an item rejects, the `AsyncResult` rejects at once.
    *
    * @example
    * ```ts
@@ -1529,14 +1554,15 @@ export class ResultFactory {
   }
 
   /**
-   * Run code that throws, and get a result. It is the only function that catches, for exceptions and for promises
-   * that reject. With a promise you get an {@link AsyncResult}.
+   * Run code that throws, and get a result. Of the `Result` functions, only `try` catches exceptions and rejected
+   * promises. If `fn` returns a promise, you get an {@link AsyncResult}.
    *
-   * `transform` turns what was caught into your error. Without it you get the `Error` that was thrown, or a new one
-   * with the original in `cause` if it was something else. Its type is `Error`, which tells your caller little.
+   * `transform` turns what was caught into your error. Without `transform`, the error is the thrown `Error`. If
+   * `fn` threw something else, the error is a new `Error` with that value in `cause`. The error type is then
+   * `Error`, which tells your caller little.
    *
    * Put only the call that throws inside. A bug in the rest of the function would look like a failure too.
-   * If the code returns a `Result`, you get that one, not one inside another.
+   * If `fn` returns a `Result`, you get that result, not one inside another.
    *
    * @param fn - The code that can throw.
    * @param transform - Gets what was thrown, as `unknown`, and returns your error. Keep the original in `cause`.
@@ -1579,14 +1605,15 @@ export class ResultFactory {
     OuterResult<InferGeneratorReturn<R>, InferGeneratorError<R> | NativeError>
   >;
   /**
-   * Run code that throws, and get a result. It is the only function that catches, for exceptions and for promises
-   * that reject. With a promise you get an {@link AsyncResult}.
+   * Run code that throws, and get a result. Of the `Result` functions, only `try` catches exceptions and rejected
+   * promises. If `fn` returns a promise, you get an {@link AsyncResult}.
    *
-   * `transform` turns what was caught into your error. Without it you get the `Error` that was thrown, or a new one
-   * with the original in `cause` if it was something else. Its type is `Error`, which tells your caller little.
+   * `transform` turns what was caught into your error. Without `transform`, the error is the thrown `Error`. If
+   * `fn` threw something else, the error is a new `Error` with that value in `cause`. The error type is then
+   * `Error`, which tells your caller little.
    *
    * Put only the call that throws inside. A bug in the rest of the function would look like a failure too.
-   * If the code returns a `Result`, you get that one, not one inside another.
+   * If `fn` returns a `Result`, you get that result, not one inside another.
    *
    * @param fn - The code that can throw.
    * @param transform - Gets what was thrown, as `unknown`, and returns your error. Keep the original in `cause`.
@@ -1630,14 +1657,15 @@ export class ResultFactory {
     OuterResult<InferGeneratorReturn<R>, InferGeneratorError<R> | ErrorType>
   >;
   /**
-   * Run code that throws, and get a result. It is the only function that catches, for exceptions and for promises
-   * that reject. With a promise you get an {@link AsyncResult}.
+   * Run code that throws, and get a result. Of the `Result` functions, only `try` catches exceptions and rejected
+   * promises. If `fn` returns a promise, you get an {@link AsyncResult}.
    *
-   * `transform` turns what was caught into your error. Without it you get the `Error` that was thrown, or a new one
-   * with the original in `cause` if it was something else. Its type is `Error`, which tells your caller little.
+   * `transform` turns what was caught into your error. Without `transform`, the error is the thrown `Error`. If
+   * `fn` threw something else, the error is a new `Error` with that value in `cause`. The error type is then
+   * `Error`, which tells your caller little.
    *
    * Put only the call that throws inside. A bug in the rest of the function would look like a failure too.
-   * If the code returns a `Result`, you get that one, not one inside another.
+   * If `fn` returns a `Result`, you get that result, not one inside another.
    *
    * @param fn - The code that can throw.
    * @param transform - Gets what was thrown, as `unknown`, and returns your error. Keep the original in `cause`.
@@ -1676,14 +1704,15 @@ export class ResultFactory {
     fn: Fn,
   ): AsyncResult<InferValue<R>, InferError<R> | NativeError>;
   /**
-   * Run code that throws, and get a result. It is the only function that catches, for exceptions and for promises
-   * that reject. With a promise you get an {@link AsyncResult}.
+   * Run code that throws, and get a result. Of the `Result` functions, only `try` catches exceptions and rejected
+   * promises. If `fn` returns a promise, you get an {@link AsyncResult}.
    *
-   * `transform` turns what was caught into your error. Without it you get the `Error` that was thrown, or a new one
-   * with the original in `cause` if it was something else. Its type is `Error`, which tells your caller little.
+   * `transform` turns what was caught into your error. Without `transform`, the error is the thrown `Error`. If
+   * `fn` threw something else, the error is a new `Error` with that value in `cause`. The error type is then
+   * `Error`, which tells your caller little.
    *
    * Put only the call that throws inside. A bug in the rest of the function would look like a failure too.
-   * If the code returns a `Result`, you get that one, not one inside another.
+   * If `fn` returns a `Result`, you get that result, not one inside another.
    *
    * @param fn - The code that can throw.
    * @param transform - Gets what was thrown, as `unknown`, and returns your error. Keep the original in `cause`.
@@ -1722,14 +1751,15 @@ export class ResultFactory {
     fn: Fn,
   ): OuterResult<InferValue<R>, InferError<R> | NativeError>;
   /**
-   * Run code that throws, and get a result. It is the only function that catches, for exceptions and for promises
-   * that reject. With a promise you get an {@link AsyncResult}.
+   * Run code that throws, and get a result. Of the `Result` functions, only `try` catches exceptions and rejected
+   * promises. If `fn` returns a promise, you get an {@link AsyncResult}.
    *
-   * `transform` turns what was caught into your error. Without it you get the `Error` that was thrown, or a new one
-   * with the original in `cause` if it was something else. Its type is `Error`, which tells your caller little.
+   * `transform` turns what was caught into your error. Without `transform`, the error is the thrown `Error`. If
+   * `fn` threw something else, the error is a new `Error` with that value in `cause`. The error type is then
+   * `Error`, which tells your caller little.
    *
    * Put only the call that throws inside. A bug in the rest of the function would look like a failure too.
-   * If the code returns a `Result`, you get that one, not one inside another.
+   * If `fn` returns a `Result`, you get that result, not one inside another.
    *
    * @param fn - The code that can throw.
    * @param transform - Gets what was thrown, as `unknown`, and returns your error. Keep the original in `cause`.
@@ -1768,14 +1798,15 @@ export class ResultFactory {
     fn: () => ReturnType,
   ): AsyncResult<Awaited<ReturnType>, NativeError>;
   /**
-   * Run code that throws, and get a result. It is the only function that catches, for exceptions and for promises
-   * that reject. With a promise you get an {@link AsyncResult}.
+   * Run code that throws, and get a result. Of the `Result` functions, only `try` catches exceptions and rejected
+   * promises. If `fn` returns a promise, you get an {@link AsyncResult}.
    *
-   * `transform` turns what was caught into your error. Without it you get the `Error` that was thrown, or a new one
-   * with the original in `cause` if it was something else. Its type is `Error`, which tells your caller little.
+   * `transform` turns what was caught into your error. Without `transform`, the error is the thrown `Error`. If
+   * `fn` threw something else, the error is a new `Error` with that value in `cause`. The error type is then
+   * `Error`, which tells your caller little.
    *
    * Put only the call that throws inside. A bug in the rest of the function would look like a failure too.
-   * If the code returns a `Result`, you get that one, not one inside another.
+   * If `fn` returns a `Result`, you get that result, not one inside another.
    *
    * @param fn - The code that can throw.
    * @param transform - Gets what was thrown, as `unknown`, and returns your error. Keep the original in `cause`.
@@ -1812,14 +1843,15 @@ export class ResultFactory {
    */
   static try<ReturnType>(fn: () => ReturnType): OuterResult<ReturnType, NativeError>;
   /**
-   * Run code that throws, and get a result. It is the only function that catches, for exceptions and for promises
-   * that reject. With a promise you get an {@link AsyncResult}.
+   * Run code that throws, and get a result. Of the `Result` functions, only `try` catches exceptions and rejected
+   * promises. If `fn` returns a promise, you get an {@link AsyncResult}.
    *
-   * `transform` turns what was caught into your error. Without it you get the `Error` that was thrown, or a new one
-   * with the original in `cause` if it was something else. Its type is `Error`, which tells your caller little.
+   * `transform` turns what was caught into your error. Without `transform`, the error is the thrown `Error`. If
+   * `fn` threw something else, the error is a new `Error` with that value in `cause`. The error type is then
+   * `Error`, which tells your caller little.
    *
    * Put only the call that throws inside. A bug in the rest of the function would look like a failure too.
-   * If the code returns a `Result`, you get that one, not one inside another.
+   * If `fn` returns a `Result`, you get that result, not one inside another.
    *
    * @param fn - The code that can throw.
    * @param transform - Gets what was thrown, as `unknown`, and returns your error. Keep the original in `cause`.
@@ -1859,14 +1891,15 @@ export class ResultFactory {
     transform: (error: unknown) => E,
   ): AsyncResult<InferValue<R>, InferError<R> | E>;
   /**
-   * Run code that throws, and get a result. It is the only function that catches, for exceptions and for promises
-   * that reject. With a promise you get an {@link AsyncResult}.
+   * Run code that throws, and get a result. Of the `Result` functions, only `try` catches exceptions and rejected
+   * promises. If `fn` returns a promise, you get an {@link AsyncResult}.
    *
-   * `transform` turns what was caught into your error. Without it you get the `Error` that was thrown, or a new one
-   * with the original in `cause` if it was something else. Its type is `Error`, which tells your caller little.
+   * `transform` turns what was caught into your error. Without `transform`, the error is the thrown `Error`. If
+   * `fn` threw something else, the error is a new `Error` with that value in `cause`. The error type is then
+   * `Error`, which tells your caller little.
    *
    * Put only the call that throws inside. A bug in the rest of the function would look like a failure too.
-   * If the code returns a `Result`, you get that one, not one inside another.
+   * If `fn` returns a `Result`, you get that result, not one inside another.
    *
    * @param fn - The code that can throw.
    * @param transform - Gets what was thrown, as `unknown`, and returns your error. Keep the original in `cause`.
@@ -1906,14 +1939,15 @@ export class ResultFactory {
     transform: (error: unknown) => E,
   ): OuterResult<InferValue<R>, InferError<R> | E>;
   /**
-   * Run code that throws, and get a result. It is the only function that catches, for exceptions and for promises
-   * that reject. With a promise you get an {@link AsyncResult}.
+   * Run code that throws, and get a result. Of the `Result` functions, only `try` catches exceptions and rejected
+   * promises. If `fn` returns a promise, you get an {@link AsyncResult}.
    *
-   * `transform` turns what was caught into your error. Without it you get the `Error` that was thrown, or a new one
-   * with the original in `cause` if it was something else. Its type is `Error`, which tells your caller little.
+   * `transform` turns what was caught into your error. Without `transform`, the error is the thrown `Error`. If
+   * `fn` threw something else, the error is a new `Error` with that value in `cause`. The error type is then
+   * `Error`, which tells your caller little.
    *
    * Put only the call that throws inside. A bug in the rest of the function would look like a failure too.
-   * If the code returns a `Result`, you get that one, not one inside another.
+   * If `fn` returns a `Result`, you get that result, not one inside another.
    *
    * @param fn - The code that can throw.
    * @param transform - Gets what was thrown, as `unknown`, and returns your error. Keep the original in `cause`.
@@ -1953,14 +1987,15 @@ export class ResultFactory {
     transform: (error: unknown) => ErrorType,
   ): AsyncResult<Awaited<ReturnType>, ErrorType>;
   /**
-   * Run code that throws, and get a result. It is the only function that catches, for exceptions and for promises
-   * that reject. With a promise you get an {@link AsyncResult}.
+   * Run code that throws, and get a result. Of the `Result` functions, only `try` catches exceptions and rejected
+   * promises. If `fn` returns a promise, you get an {@link AsyncResult}.
    *
-   * `transform` turns what was caught into your error. Without it you get the `Error` that was thrown, or a new one
-   * with the original in `cause` if it was something else. Its type is `Error`, which tells your caller little.
+   * `transform` turns what was caught into your error. Without `transform`, the error is the thrown `Error`. If
+   * `fn` threw something else, the error is a new `Error` with that value in `cause`. The error type is then
+   * `Error`, which tells your caller little.
    *
    * Put only the call that throws inside. A bug in the rest of the function would look like a failure too.
-   * If the code returns a `Result`, you get that one, not one inside another.
+   * If `fn` returns a `Result`, you get that result, not one inside another.
    *
    * @param fn - The code that can throw.
    * @param transform - Gets what was thrown, as `unknown`, and returns your error. Keep the original in `cause`.
@@ -2026,7 +2061,8 @@ export class ResultFactory {
    * Run an `async` function that returns a result, and get an {@link AsyncResult}: you can chain on it without an
    * `await` first. A plain value becomes a success.
    *
-   * It does not catch: if the promise rejects, so does the `AsyncResult`. For code that throws use
+   * `fromAsync` does not catch: if the promise of `fn` rejects, the `AsyncResult` rejects.
+   * For code that throws use
    * {@link ResultFactory.try}.
    *
    * @param fn - Returns a promise of a value or of a result.
@@ -2049,7 +2085,8 @@ export class ResultFactory {
    */
   static fromAsync<T>(fn: () => Promise<T>): AsyncResult<ExtractValue<T>, ExtractError<T>>;
   /**
-   * The same, for a promise that you already have.
+   * Turn a promise that you already have into an {@link AsyncResult}. A plain value becomes a success. If the
+   * promise rejects, the `AsyncResult` rejects.
    *
    * @param value - A promise of a value or of a result.
    *
@@ -2071,7 +2108,7 @@ export class ResultFactory {
 
   /**
    * Run several steps now, and get one result. `yield*` takes the value out of a step, or stops there with its
-   * failure. What you return becomes the success.
+   * failure. A plain value that you return becomes the success, and a returned result stays as it is.
    *
    * With `async function*` you get an {@link AsyncResult}. To define a function that you call later, use
    * {@link ResultFactory.fn}, which also takes arguments.
@@ -2101,9 +2138,10 @@ export class ResultFactory {
     OuterResult<InferGeneratorReturn<T>, InferGeneratorError<T>>
   >;
   /**
-   * In a method, pass `this` first. A generator has its own, since there is no arrow function for it.
+   * In a method, pass `this` first. A generator function has its own `this`, because JavaScript has no arrow
+   * generator.
    *
-   * @param self - What `this` is in the generator.
+   * @param self - The value of `this` in the generator.
    *
    * @example
    * ```ts
@@ -2133,7 +2171,7 @@ export class ResultFactory {
     OuterResult<InferGeneratorReturn<T>, InferGeneratorError<T>>
   >;
   /**
-   * Run an existing generator, stopping at the first delegated failure.
+   * Run a generator object that you already have. The run stops at the first failure that a `yield*` gets.
    *
    * @category composition
    */
@@ -2169,10 +2207,11 @@ export class ResultFactory {
    *
    * An `async` body of either kind makes the function return an {@link AsyncResult}.
    *
-   * It does not catch what the body throws. Use {@link ResultFactory.try} around code that does.
+   * `fn` does not catch what the body throws. Use {@link ResultFactory.try} around code that does.
    *
-   * The name is the `name` of the function, and `this.name` in the body, for messages and logs. An arrow function
-   * has no `this` of its own. Without a name it is the one of the body.
+   * The `name` argument becomes the `name` property of the function and `this.name` in the body, for messages and
+   * logs. An arrow function has no `this` of its own, so it cannot read `this.name`. If you omit `name`, `fn`
+   * uses the name of `body`.
    *
    * @example
    * ```ts

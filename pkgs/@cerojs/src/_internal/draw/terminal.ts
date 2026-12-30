@@ -1,9 +1,9 @@
 import { checkSides } from "./common.ts";
 
 export interface TerminalBase {
-  /** Empty space around the code, in modules. Scanners need it. */
+  /** Empty space around the code, in modules: a whole number, 0 or more. Scanners need this space. */
   readonly margin?: number;
-  /** For a terminal with dark text on a light background. */
+  /** Set to `true` for a terminal with dark text on a light background. `false` by default. */
   readonly invert?: boolean;
 }
 

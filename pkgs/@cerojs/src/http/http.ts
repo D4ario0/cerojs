@@ -8,40 +8,46 @@ import {
 } from "../schema.ts";
 import { AbortError, FetchError, StatusError, TimeoutError } from "./errors.ts";
 
-/** How to try again. With `{ times: 3 }` it sends up to 4 requests, all within `timeoutMs`. */
+/** How to retry. With `{ times: 3 }` the client sends up to 4 requests. `timeoutMs` covers all of them together. */
 export interface Retry {
-  /** How many times to try again after the first. */
+  /** The number of retries after the first request. */
   readonly times: number;
-  /** The longest first wait. Each next one can be twice as long. Default: 250. */
+  /** The upper limit of the first random wait, in milliseconds. The limit doubles for each later retry. Default: 250. */
   readonly baseMs?: number;
-  /** The longest wait of all. Default: 30,000. */
+  /** The upper limit of every wait, in milliseconds. Default: 30,000. */
   readonly maxMs?: number;
 }
 
-/** Those of `fetch`, and these. */
+/** The options of `fetch` without `method`, plus the options below. */
 export type HttpOptions = Omit<RequestInit, "method" | "body" | "signal"> & {
   /**
-   * Stops the request, its retries, their waits and reading the body, with an `AbortError`. Pass the
-   * `signal` of an `AbortController`. In an `HttpClient`, those of the client, the route and the call all count.
+   * Aborting stops the request, the retries, the waits and the body read, with an `AbortError`. Pass the
+   * `signal` of an `AbortController`. In an `HttpClient`, the signals of the client, the route and the call all apply.
    */
   readonly signal?: AbortSignal | null;
-  /** For everything: the retries, their waits and reading the body. Default: none. */
+  /** The time limit in milliseconds for the whole call: all requests, waits and the body read. Default: none. */
   readonly timeoutMs?: number;
   /**
-   * Try again when there is no answer, or it is a 408, 429, 500, 502, 503 or 504. Waits are random up to
-   * a limit that doubles, so clients do not come back all at once. A `Retry-After` of the server is
-   * followed, and if it asks for longer than `maxMs` its answer is final.
+   * Retry after no response, or after status 408, 429, 500, 502, 503 or 504. Each wait has a random length, up to
+   * a limit that doubles, so clients do not all retry at once. Default: no retry.
    *
-   * A `post` or `patch` can arrive twice, so it needs an `Idempotency-Key` header to retry.
+   * If the server sends `Retry-After`, the client waits that long instead. If `Retry-After` is longer than `maxMs`,
+   * the client does not retry and keeps that response.
+   *
+   * A retried `post` or `patch` can arrive twice, so `retry` requires an `Idempotency-Key` header for them.
    */
   readonly retry?: Retry;
-  /** Give any status back as a success, instead of a `StatusError` when it is not 2xx. */
+  /** If `true`, every status is a success. By default, a status other than 2xx is a `StatusError`. */
   readonly anyStatus?: boolean;
-  /** What to send with, such as a service binding: `(url, init) => env.USERS.fetch(url, init)`. */
+  /**
+   * The function that sends the request, for example a service binding: `(url, init) => env.USERS.fetch(url, init)`.
+   * Pass `init` to the underlying call, because the timeout and the `signal` reach your function only through `init`.
+   * Default: the global `fetch`.
+   */
   readonly fetch?: (url: string | URL, init: RequestInit) => Promise<Response>;
 } & (
     | { readonly body?: BodyInit | null; readonly json?: undefined }
-    /** Sent as JSON, with its `content-type` unless you set one. */
+    /** The client sends `json` as JSON and sets `content-type: application/json`, unless you set `content-type`. */
     | { readonly json: unknown; readonly body?: undefined }
   );
 
@@ -51,9 +57,17 @@ type CallError<O> =
   | AbortError
   | (O extends { readonly anyStatus: true } ? never : StatusError);
 
-/** The `Response` on its way, as an `AsyncResult`. Await it as it is, or say how to read the body. */
+/**
+ * The pending `Response`, as an `AsyncResult`. Await it to get the `Response`, or call `json`, `text` or `bytes`.
+ *
+ * You can read the body only once. A second `json`, `text` or `bytes` on the same `HttpCall` fails with a `FetchError`.
+ * `timeoutMs` starts when you make the request, so a late body read can also time out.
+ */
 export type HttpCall<E> = AsyncResult<Response, E> & {
-  /** Read the body as JSON and check it with a schema. */
+  /**
+   * Read the body as JSON and validate it with a schema. A body that is not JSON, including the empty body of a 204,
+   * is a `JsonError`. JSON that the schema rejects is a `SchemaError`.
+   */
   json<S extends StandardSchemaV1>(
     schema: S,
   ): AsyncResult<
@@ -68,7 +82,7 @@ export type HttpCall<E> = AsyncResult<Response, E> & {
 
 const TRANSIENT = new Set([408, 429, 500, 502, 503, 504]);
 
-/** `twice` accepts that a retried `POST` can arrive twice, without an `Idempotency-Key`. */
+/** `twice: true` allows `retry` on a `POST` or `PATCH` without an `Idempotency-Key`, so the request can arrive twice. */
 export function call<const O extends HttpOptions>(
   method: string,
   url: string | URL,
@@ -84,7 +98,7 @@ export function call<const O extends HttpOptions>(
     signal: caller,
     ...rest
   } = options as HttpOptions;
-  // An option that makes no sense throws here, and is the failure of the call. Nothing is sent.
+  // An invalid option throws here and becomes the `FetchError` of the call. The client sends nothing.
   const setup = Result.try(
     () => {
       const headers = new Headers(rest.headers);
@@ -171,7 +185,7 @@ function checkRetry({ times, baseMs = 0, maxMs = 0 }: Retry, body: unknown): voi
     throw new TypeError("a stream can be sent only once, so it cannot be retried");
 }
 
-/** How long to wait before trying again, or `undefined` if this answer is final. */
+/** The wait before the next retry in milliseconds, or `undefined` if the client keeps this response. */
 function waitBefore(
   retries: number,
   { baseMs = 250, maxMs = 30_000 }: Retry,
@@ -205,17 +219,17 @@ const sleep = (ms: number, signal: AbortSignal | undefined): Promise<void> =>
     signal?.addEventListener("abort", stop, { once: true });
   });
 
-/** For messages. The rest of a URL can carry secrets. */
+/** The host of the URL, for error messages. The other parts of a URL can contain secrets. */
 const hostOf = (url: string | URL): string => URL.parse(url)?.host ?? "(relative or invalid URL)";
 
 const messageOf = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);
 
-/** Whether a retry can do it twice, with nothing that lets the server know. */
+/** Whether the server cannot detect a repeated request: a `POST` or `PATCH` without `Idempotency-Key`. */
 export const canArriveTwice = (method: string, headers: Headers): boolean =>
   (method === "POST" || method === "PATCH") && !headers.has("idempotency-key");
 
-/** The request did not go out, or got no answer. */
+/** A `FetchError` for a request that the client did not send or that failed. */
 export const notSent = (method: string, url: string | URL, cause: unknown): FetchError =>
   FetchError.make({ cause, message: `${method} ${hostOf(url)} failed: ${messageOf(cause)}` });
 
@@ -226,9 +240,17 @@ const verb =
     call(method, url, options);
 
 /**
- * Send a request. It takes the options of `fetch`, with `json`, `timeoutMs` and `retry` on top. The result
- * is the native `Response`, or call `json`, `text` or `bytes` to read it. A status other than 2xx is a
- * `StatusError`.
+ * Send a request. Each method takes the options of `fetch`, plus `json`, `timeoutMs`, `retry` and `anyStatus`.
+ * Await the call to get the native `Response`, or call `json`, `text` or `bytes` to read the body.
+ *
+ * | Failure | Error |
+ * | --- | --- |
+ * | Status other than 2xx | `StatusError` |
+ * | No response | `FetchError` |
+ * | `timeoutMs` elapsed | `TimeoutError` |
+ * | Your `signal` aborted | `AbortError` |
+ *
+ * By default there is no timeout and no retry.
  *
  * @example
  * ```ts
@@ -246,19 +268,19 @@ const verb =
  * ```
  */
 export const Http = {
-  /** Ask for something. */
+  /** Send a `GET` request, to read a resource. */
   get: verb("GET"),
-  /** Ask only for the status and the headers. */
+  /** Send a `HEAD` request, to get only the status and the headers. */
   head: verb("HEAD"),
   /**
-   * Create something, or start an action. To `retry` it, send an `Idempotency-Key` header: without one it is a `FetchError`,
-   * and nothing is sent.
+   * Send a `POST` request, to create a resource or start an action. To use `retry`, send an `Idempotency-Key` header.
+   * Without the header, the call fails with a `FetchError` and the client sends nothing.
    */
   post: verb("POST"),
-  /** Replace something. Sending it twice leaves the same, so it can `retry`. */
+  /** Send a `PUT` request, to replace a resource. A repeated `PUT` gives the same state, so `retry` needs no header. */
   put: verb("PUT"),
-  /** Change part of something. To `retry` it, send an `Idempotency-Key` header, as with `post`. */
+  /** Send a `PATCH` request, to change part of a resource. To use `retry`, send an `Idempotency-Key` header, as with `post`. */
   patch: verb("PATCH"),
-  /** Remove something. It can `retry`, and then a 404 can mean that the first try worked. */
+  /** Send a `DELETE` request. `retry` needs no header. After a retry, a 404 can mean that an earlier try deleted the resource. */
   delete: verb("DELETE"),
 };

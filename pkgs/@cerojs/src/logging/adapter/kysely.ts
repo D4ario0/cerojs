@@ -1,8 +1,8 @@
 /**
- * The queries of Kysely in your logger, with how long each one took.
+ * Log the queries of Kysely to your `Logger`, with the duration of each query.
  *
- * So the slow one has a name, and a query that fails is an error with its SQL. The values stay out unless you
- * ask for them, since they come without a name to `redact` by.
+ * You can find a slow query, and a failed query is an `error` record with its SQL. The adapter omits query values
+ * unless you set `params: true`, because the values have no names for `redact` to match.
  * @module
  */
 
@@ -11,7 +11,7 @@ import type { QueryOptions } from "./query.ts";
 
 export type { QueryOptions } from "./query.ts";
 
-/** The part of Kysely's `LogEvent` the adapter uses. */
+/** The part of the `LogEvent` of Kysely that the adapter uses. */
 export interface KyselyEvent {
   readonly level: "query" | "error";
   readonly query: { readonly sql: string; readonly parameters: readonly unknown[] };
@@ -20,8 +20,8 @@ export interface KyselyEvent {
 }
 
 /**
- * The `log` of Kysely: a line for each query with how long it took. One that fails is written at `error`,
- * whatever `level` says.
+ * The `log` option of Kysely. It writes one record for each query, with the duration. It writes a failed query at
+ * `error`, whatever the `level` option says.
  *
  * ```ts
  * const db = new Kysely<Database>({ dialect, log: logger(log.child("db")) });

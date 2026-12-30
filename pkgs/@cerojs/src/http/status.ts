@@ -1,4 +1,4 @@
-/** Status codes by name, for those you would have to look up. */
+/** HTTP status codes by name. */
 export const HttpStatus = {
   Ok: 200,
   Created: 201,

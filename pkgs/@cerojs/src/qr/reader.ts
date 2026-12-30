@@ -1,21 +1,24 @@
 import { base64 } from "../_internal/wasm/qr-reader/module.ts";
 import { reader, wasm, type Exports } from "../_internal/reader/load.ts";
 
-/** How hard to try. A photo deserves more than a frame of a camera. */
+/** The limits of the search. A photo needs more attempts than a camera frame. */
 export interface QrReadOptions {
   /**
-   * How many times to try. 1 by default, for the frames of a camera, where the next one is another chance.
-   * For a photo use `Infinity`, which tries everything it knows and is slower when there is no code.
+   * The maximum number of attempts, 1 by default. The default suits camera frames, because the next frame is another
+   * chance. For a photo, use `Infinity`, which tries every method and is slower when there is no code.
    */
   readonly effort?: number;
-  /** Do not try again after this time. No limit by default. In Workers the clock stands still while code runs, so limit `effort`. */
+  /**
+   * Start no new attempt after this many milliseconds. No limit by default. The Workers clock stops while code runs, so
+   * limit `effort` there.
+   */
   readonly timeoutMs?: number;
 }
 
 interface QrExports extends Exports {
   /**
-   * Bit n of `charsets` says that the runtime knows ECI n. It gives the length of the segments, -1 if there is
-   * nothing left to try, or -2 if `retry` may find a code.
+   * Bit n of `charsets` means that the runtime supports ECI n. `read` returns the length of the segments, -1 if no
+   * attempt is left, or -2 if `retry` may find a code.
    */
   read(charsets: number): number;
   retry(): number;
@@ -23,7 +26,7 @@ interface QrExports extends Exports {
 
 const load = /* @__PURE__ */ wasm<QrExports>(base64);
 
-/** Encodings by their ECI number, from ISO/IEC 18004 7.4.3.2. A code with another is not read. */
+/** Encodings by their ECI number, from ISO/IEC 18004 7.4.3.2. The reader cannot read a code with another ECI number. */
 const ECI: Readonly<Record<number, string>> = {
   1: "iso-8859-1",
   2: "ibm437",
@@ -66,13 +69,13 @@ function loadCharsets() {
       decoders.set(+number, new TextDecoder(label));
       bits |= 1 << +number;
     } catch {
-      // This runtime does not have it, as none has ibm437: such a code is not read.
+      // This runtime lacks the encoding (no runtime has ibm437), so the reader cannot read such a code.
     }
   }
   return { bits, decoders };
 }
 
-/** Each segment is its ECI number, its length in 2 bytes, the low one first, and its bytes. */
+/** Each segment has its ECI number, its length in 2 bytes (low byte first), and its bytes. */
 function decode(bytes: Uint8Array, decoders: ReadonlyMap<number, TextDecoder>): string {
   let text = "";
   for (let at = 0; at < bytes.length;) {
@@ -85,7 +88,8 @@ function decode(bytes: Uint8Array, decoders: ReadonlyMap<number, TextDecoder>): 
 }
 
 /**
- * Reads a QR code, also a light one on a dark background, in any direction. Each module needs 2 pixels or more.
+ * Make a reader for QR codes. It reads dark-on-light and light-on-dark codes, in any rotation. Each module needs at
+ * least 2 pixels.
  *
  * @example
  * ```ts
@@ -103,7 +107,7 @@ export const qrReader = /* @__PURE__ */ reader(
       );
     }
     const { bits, decoders } = (charsets ??= loadCharsets());
-    // The module has no clock, so each try is counted and timed here.
+    // The WebAssembly module has no clock, so this loop counts and times the attempts.
     const start = performance.now();
     let length = module.read(bits);
     for (

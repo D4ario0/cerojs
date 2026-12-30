@@ -1,15 +1,16 @@
 /**
- * SHA-3 digests, for what asks for them.
+ * SHA-3 digests, for protocols and rules that require them.
  *
- * SHA-2 is not broken, so `Hash` is still the one to use by default. SHA-3 works in another way inside, which is
- * why some protocols and rules ask for it, alone or next to SHA-2.
+ * SHA-2 is not broken, so use `Hash` by default. SHA-3 has a different internal design from SHA-2. For that
+ * reason some protocols and rules require SHA-3, alone or with SHA-2.
  *
- * Node and Bun have it, and Workers does not. There the work is done by
- * [noble](https://github.com/paulmillr/noble-hashes), by Paul Miller, which is included as he publishes it. The
- * digest is the same, and it is always a promise, so your code does not know which one it was. The platform is 2
- * to 3 times faster with 1 KB or more, so it is the default where there is one.
+ * Node and Bun have SHA-3, and Workers does not. Where the platform does not have SHA-3, cerojs uses
+ * [noble](https://github.com/paulmillr/noble-hashes), by Paul Miller, included as he publishes it. Both
+ * implementations give the same digest, and `digest` always returns a promise. The platform is 2 to 3 times
+ * faster with 1 KB or more, so `digest` uses it by default where it exists.
  *
- * It is not in `Hash` because a bundler keeps a module whole: who only needs SHA-256 would ship it too.
+ * `Sha3` is separate from `Hash` because a bundler keeps a whole module. Code that only needs SHA-256 would
+ * also ship SHA-3.
  *
  * @example
  * ```ts
@@ -28,7 +29,7 @@ import { nodeCrypto, type NativeOptions } from "../_internal/node-crypto.ts";
 import { Result, type AsyncResult } from "../result.ts";
 import type { CryptoError } from "./errors.ts";
 
-/** By the size of the digest, in bits. */
+/** The name gives the size of the digest in bits. */
 export type Algorithm = "SHA3-256" | "SHA3-384" | "SHA3-512";
 
 interface NodeHashes {
@@ -38,7 +39,10 @@ interface NodeHashes {
 const ours = (algorithm: Algorithm) =>
   algorithm === "SHA3-256" ? sha3_256 : algorithm === "SHA3-384" ? sha3_384 : sha3_512;
 
-/** The digest of bytes, or of the UTF-8 bytes of a string. With `native: false`, noble does it everywhere. */
+/**
+ * The SHA-3 digest of bytes, or of the UTF-8 bytes of a string. The boolean option `native` is `true` by
+ * default: use the platform where it has SHA-3. With `false`, always use noble.
+ */
 export const digest = (
   data: string | Uint8Array,
   algorithm: Algorithm = "SHA3-256",

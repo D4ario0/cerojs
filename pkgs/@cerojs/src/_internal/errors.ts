@@ -15,9 +15,9 @@ export const isError: (value: unknown) => value is Error = /* @__PURE__ */ (() =
 
 /**
  * A JSON-ready view of an error: its own enumerable fields (`_tag` and the payload of a tagged
- * error, `code` of a Node system error), then `name`, `message`, `stack` and `cause`. An error
- * cause is serialized the same way, recursively; a cause already seen in the chain becomes
- * `"[Circular]"`. Other causes pass through for `JSON.stringify` to handle.
+ * error, `code` of a Node system error), then `name`, `message`, `stack` and `cause`. It serializes
+ * an error cause the same way, recursively. A cause already seen in the chain becomes `"[Circular]"`.
+ * Other causes pass through for `JSON.stringify` to handle.
  */
 export function errorToJSON(error: Error, seen: Set<Error> = new Set()): Record<string, unknown> {
   seen.add(error);

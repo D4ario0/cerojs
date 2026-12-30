@@ -1,15 +1,23 @@
 /**
- * One JSON Web Key (RFC 7517) for one public key: read it to verify with, write a public key so that a service
- * can publish it, and get its thumbprint (RFC 7638), which is a good `kid`.
+ * One JSON Web Key (RFC 7517) for one public key. `Jwk` can:
  *
- * `Jwks` does the same for a list of keys that a service publishes. Use `Jwk` for one key that you pin in your
- * configuration, or one that you generated.
+ * - read a JWK, to verify tokens with it.
+ * - write a public key as a JWK, so that a service can publish it.
+ * - compute the thumbprint of a JWK (RFC 7638), which is a good `kid`.
+ *
+ * `Jwks` does the same job as reading, for a list of keys that a service publishes. Use `Jwk` for one key that
+ * you write in your configuration, or for a key that you generated.
  *
  * @example
  * ```ts
  * import { Jwk, Jwt } from "cerojs/crypto/jose";
  *
  * const key = yield* Jwk.importPublic(PINNED_JWK, "ES256"); // InvalidJwk
+ *
+ * // Publish a public key of your own
+ * const jwk = yield* Jwk.exportPublic(publicKey);
+ * const kid = yield* Jwk.thumbprint(jwk);
+ * const published = { ...jwk, kid };
  * ```
  * @module
  */
@@ -24,8 +32,13 @@ import { InvalidJwk } from "./errors.ts";
 import { publicPart, type Jwk } from "./jwk-members.ts";
 
 /**
- * Read the public key of `alg` from its JWK, to verify tokens with. A private JWK gives its public half: the
- * private members are left out. The key cannot be exported again, but `exportPublic` writes the JWK back.
+ * Read the public key for the algorithm `alg` from a JWK, to verify tokens. From a private JWK, `importPublic`
+ * reads only the public members. The returned key is public and extractable, so `exportPublic` can write the
+ * JWK again.
+ *
+ * An `InvalidJwk` means a JWK for another algorithm or use, a JWK that does not import, or an RSA key under
+ * 2048 bits. `HS` algorithms also give `InvalidJwk`, because their keys are not public. An `alg` that is not a
+ * supported JWT algorithm is a `CryptoError`.
  */
 export const importPublic = (
   jwk: object,
@@ -65,8 +78,8 @@ export const importPublic = (
   });
 
 /**
- * The JWK of a public key, to publish it. Its private members are never there, and `key_ops` and `ext` are
- * left out, so that the JWK can be served as it is.
+ * Write a public key as a JWK, to publish it. The JWK has no private members, no `key_ops` and no `ext`, so you
+ * can serve it unchanged. A private or secret key, or a key that is not extractable, is a `CryptoError`.
  */
 export const exportPublic = (
   key: CryptoKey,
@@ -90,8 +103,9 @@ const REQUIRED: Record<string, readonly string[]> = {
 };
 
 /**
- * The thumbprint of a key (RFC 7638): the SHA-256 of its identifying members, as URL-safe Base64. The same key
- * has the same thumbprint, whatever else its JWK says, so it can be the `kid` of a key.
+ * The thumbprint of a key (RFC 7638): the SHA-256 of its identifying members, as URL-safe Base64. Other members
+ * of the JWK do not change the thumbprint, so you can use it as the `kid`. A JWK with an unknown `kty`, or
+ * without an identifying member, is an `InvalidJwk`.
  */
 export const thumbprint = (
   jwk: object,

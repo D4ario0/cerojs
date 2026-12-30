@@ -1,5 +1,5 @@
 /**
- * Read what a certificate says, and check that another one issued it.
+ * Read what a certificate says, and check that another certificate issued it.
  * @module
  */
 
@@ -17,7 +17,7 @@ export type {
   RevocationReason,
 } from "./types.ts";
 
-/** OIDs to look for in `extendedKeyUsage`. */
+/** Object identifiers (OIDs) to look for in `extendedKeyUsage`. */
 export const Purpose = {
   serverAuth: "1.3.6.1.5.5.7.3.1",
   clientAuth: "1.3.6.1.5.5.7.3.2",

@@ -8,11 +8,11 @@ import * as WebCrypto from "../web-crypto.ts";
 import { pss } from "./public-key.ts";
 import type { Certificate, HashName, PublicKey } from "./types.ts";
 
-/** What to accept in old certificates. */
+/** The options of `verify`. */
 export interface VerifyOptions {
   /**
-   * Accept RSA signatures with SHA-1, which can be forged. Only to look at old certificates. `false` by
-   * default.
+   * With `true`, accept RSA signatures with SHA-1, which can be forged. Use it only to inspect old
+   * certificates. `false` by default.
    */
   readonly allowSha1?: boolean;
   /** Use this instead of `globalThis.crypto`. */
@@ -37,7 +37,7 @@ const SCHEMES: Record<string, Scheme> = {
 const RSA_PSS = "1.2.840.113549.1.1.10";
 const SIZES = { "P-256": 32, "P-384": 48, "P-521": 66 };
 
-/** How a certificate is signed, or `undefined` for what we do not support. */
+/** The signature scheme of a certificate, or `undefined` if it is not supported. */
 function schemeOf({ signatureAlgorithm, signatureParameters }: Certificate): Scheme | undefined {
   if (signatureAlgorithm !== RSA_PSS)
     return Object.hasOwn(SCHEMES, signatureAlgorithm) ? SCHEMES[signatureAlgorithm] : undefined;
@@ -48,7 +48,7 @@ function schemeOf({ signatureAlgorithm, signatureParameters }: Certificate): Sch
     : undefined;
 }
 
-/** What the reader of DER gives, or `undefined` if it refuses the bytes. */
+/** The result of `make`, or `undefined` if the DER reader rejects the bytes. */
 function orUndefined<T>(make: () => T): T | undefined {
   const result = Result.try(make);
   return result.ok ? result.value : undefined;
@@ -67,7 +67,7 @@ function rawEcdsa(signature: Uint8Array, size: number): Uint8Array | undefined {
   });
 }
 
-/** Whether a key can make such a signature. A key for RSA-PSS can limit how. */
+/** Whether `key` can make a signature of `scheme`. An RSA-PSS key can limit the hash and the salt length. */
 function canMake(key: PublicKey, scheme: Scheme): boolean {
   switch (scheme.name) {
     case "Ed25519":
@@ -105,16 +105,34 @@ function importKey(
   return subtle.importKey("spki", input(spki), algorithm, false, ["verify"]);
 }
 
-/** Whether it may issue others: a CA, whose key is for that if it says what it is for. */
+/**
+ * Whether the certificate can issue other certificates. It must be a CA, and its KeyUsage, if present, must
+ * include `keyCertSign`.
+ */
 const isIssuer = ({ basicConstraints, keyUsage }: Certificate): boolean =>
   basicConstraints?.ca === true && (!keyUsage || keyUsage.includes("keyCertSign"));
 
 /**
- * Whether `issuer` issued this certificate: it has its name, it is a CA that may sign certificates, and the
- * signature is of its key. A certificate can also be its own issuer.
+ * Whether `issuer` issued `certificate`. It returns `true` only when all of these are true:
  *
- * It says nothing about whether to trust the issuer, the dates of either, or whether it was revoked. A CA so
- * old that it does not say it is one (version 1) is `false` for others.
+ * - The issuer name of `certificate` equals the subject name of `issuer`.
+ * - `issuer` is a CA that can sign certificates, or is the same certificate as `certificate`.
+ * - The signature of `certificate` is valid for the key of `issuer`.
+ *
+ * `verify` does not check trust, dates, revocation, name constraints, path length or `unhandledCritical`. A
+ * version 1 CA does not mark itself as a CA, so `verify` returns `false` when it issued another certificate.
+ *
+ * An unsupported algorithm or key, or SHA-1 without `allowSha1`, is an `UnsupportedAlgorithm`. A platform
+ * without Web Crypto is a `CryptoError`. Check the boolean value, not only `ok`.
+ *
+ * @example
+ * ```ts
+ * import { X509 } from "cerojs/crypto/x509";
+ *
+ * const now = Date.now() / 1000;
+ * const current = [cert, ourCa].every((c) => c.notBefore <= now && now <= c.notAfter);
+ * const trusted = current && (yield* X509.verify(cert, ourCa));
+ * ```
  */
 export const verify = /* @__PURE__ */ Result.fn("X509.verify")(async function* (
   certificate: Certificate,

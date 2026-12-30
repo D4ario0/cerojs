@@ -14,18 +14,18 @@ A backend uses ten of these libraries, and making them agree is your job. You wr
 
 ## Result libraries stop at the `Result`
 
-They fix the type and leave. You get `ok`, `err` and `map`, and nothing that returns them. The wrapper for `fetch`, the one for JSON, the retries, the webhook check: all of that goes back to you, or to your AI, which writes it a little differently each time.
+They fix the type and leave. You get `ok`, `err` and `map`, and nothing that returns them. You still need the wrapper for `fetch`, the one for JSON, the retries and the webhook check. You write them, or your AI writes them, a little differently each time.
 
-The `Result` is the easy part. What you need is the operations that return one, so cerojs has both: JSON, HTTP, CSV, crypto, webhooks and the rest, all with errors that have a name.
+The `Result` is the easy part. What you need is the operations that return one, so cerojs has both. It has JSON, HTTP, CSV, crypto, webhooks and more, all with named errors.
 
 ## Effect wants everything
 
 [Effect](https://effect.website) does have the operations. The price is that you stop writing the TypeScript you know.
 
-- **It is complicated, and treats that as a virtue.** Before your first feature you learn effects, layers, contexts, scopes and fibers. That is your time, and the time of everyone who joins the team.
+- **It is complex, and treats that as a virtue.** Before your first feature you learn effects, layers, contexts, scopes and fibers. That is your time, and the time of everyone who joins the team.
 - **It sets aside what you already know.** You spent years learning promises, `fetch` and Web Streams. Effect has its own runtime, HTTP client and streams, and you learn those instead. cerojs builds on the web standards: `Http` takes the options of `fetch` and gives you a native `Response`.
 - **It spreads.** An `Effect` does nothing until its runtime runs it, so the code that calls it becomes Effect too.
-- **It is written for someone who will not read it.** Asked how to get good Effect code out of an agent, their team says that [the answer is always the same](https://effect.website/blog/the-one-weird-git-trick-that-makes-coding-agents-more-effect-ive/): put a copy of the Effect repository inside your project, so that the agent can read its source. If a library needs that, it is too hard to use. You should be able to read the code you ship.
+- **It is written for someone who will not read it.** How do you get good Effect code from an agent? Their team says that [the answer is always the same](https://effect.website/blog/the-one-weird-git-trick-that-makes-coding-agents-more-effect-ive/). Put a copy of the Effect repository inside your project, so that the agent can read its source. If a library needs that, it is too hard to use. You should be able to read the code you ship.
 
 Here is the same service in both. In cerojs, a [`Service`](/cerojs/docs/first-service) is a class:
 
@@ -96,7 +96,7 @@ const user = await Effect.runPromise(
 - **One package.** Installing cerojs installs nothing else.
 - **You can adopt it one function at a time.** The rest of your code stays as it is.
 
-## What is left out
+## What cerojs does not include
 
 cerojs has no schema library, router or SQL client. You chose those already, and they are good. Keep your Zod schemas, your Hono routes and your Drizzle queries.
 

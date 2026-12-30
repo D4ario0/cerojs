@@ -8,7 +8,7 @@ type Definition = Record<
 
 type Fields<Make> = Make extends (...args: any[]) => infer Fields ? Fields : never;
 
-/** What {@link TaggedEnum} returns: a function for each variant, and what a `TaggedUnion` has. */
+/** The type that {@link TaggedEnum} returns: a function for each variant, plus `variants`, `from` and `is`. */
 export type TaggedEnumOf<Variants> = {
   readonly [Tag in keyof Variants & string]: Variants[Tag] extends (...args: infer Args) => object
     ? (...args: Args) => TaggedEnum.Variant<Variants, Tag>
@@ -23,12 +23,13 @@ export type TaggedEnumOf<Variants> = {
 >;
 
 /**
- * A value that is one of several, without writing a class for each. Every variant is a function that returns its
- * fields, and you call it to make one. The values are those of a `TaggedClass`: read-only, with a `match` that does
- * not compile when a case is missing.
+ * Define a value with several variants, without a class for each variant. You define each variant as a function that
+ * returns the fields. Call the function on the `TaggedEnum` to make a value. The values behave like `TaggedClass`
+ * instances: fields are read-only, and `match` does not compile when a case is missing.
  *
- * It also fits inside a library, whose users write a configuration and get back typed variants. When a variant needs
- * a method or a getter, write the classes and join them with `TaggedUnion`. What you stored stays valid.
+ * A library can also build a `TaggedEnum` from the configuration of its user, with typed variants. When a variant
+ * needs a method or a getter, write classes and join them with `TaggedUnion`. Stored data stays valid after this
+ * change.
  *
  * @example
  * ```ts
@@ -51,7 +52,7 @@ export type TaggedEnumOf<Variants> = {
  * Payment.from({ _tag: "Card", last4: "4417" }).map(label); // from storage or JSON
  * ```
  *
- * @example In a library, where the variants are those of its user
+ * @example In a library, where the user of the library defines the variants
  * ```ts
  * import { TaggedEnum } from "cerojs";
  *
@@ -72,7 +73,7 @@ export type TaggedEnumOf<Variants> = {
  * ```
  *
  * @remarks
- * `from` takes the fields as they are in the data, and does not call your function.
+ * `from` takes the fields directly from the data, and does not call the variant function.
  *
  * No variant can be called `from`, `is` or `variants`, and no field `_tag` or `match`.
  */
@@ -91,15 +92,15 @@ export function TaggedEnum<const Variants extends Definition>(
 }
 
 export namespace TaggedEnum {
-  /** The type of its values: `type Payment = TaggedEnum.Infer<typeof Payment>`. */
+  /** The type of the values of an enum: `type Payment = TaggedEnum.Infer<typeof Payment>`. */
   export type Infer<Enum extends { readonly variants: TaggedUnionOf<any>["variants"] }> =
     TaggedUnion.Infer<Enum>;
 
-  /** The plain data of its values, for a method that is called over RPC. It takes `{ ...payment }`, not `payment`. */
+  /** The plain data of the values, for the parameter of an RPC method. Pass `{ ...payment }`, not `payment`. */
   export type Data<Enum extends { readonly variants: TaggedUnionOf<any>["variants"] }> =
     TaggedUnion.Data<Enum>;
 
-  /** One of the variants, with the fields its function returns. */
+  /** One variant, with the fields that the variant function returns. */
   export type Variant<Variants, Tag extends keyof Variants & string> = Variants[Tag] extends (
     ...args: any[]
   ) => infer Fields

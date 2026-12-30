@@ -1,9 +1,9 @@
 import type { usages, reasons } from "./extensions.ts";
 
-/** What the key may be used for, as in the KeyUsage extension. */
+/** A use that the KeyUsage extension can allow. */
 export type KeyUsage = (typeof usages)[number];
 
-/** Why a certificate was revoked, as a CRL says it. */
+/** The reason for a revocation, as a certificate revocation list (CRL) records it. */
 export type RevocationReason = (typeof reasons)[number];
 
 /** A public key. Numbers are big-endian bytes without leading zeros. */
@@ -16,14 +16,17 @@ export type PublicKey =
       /** Absent when the key does not limit how it signs. */
       readonly parameters?: PssParameters;
     }
-  /** The point as written, compressed or not. It is not checked to be on the curve: importing the key does. */
+  /**
+   * The curve point as written, compressed or not. `parse` does not check that the point is on the curve. The
+   * import of the key does.
+   */
   | { readonly type: "EC"; readonly curve: "P-256" | "P-384" | "P-521"; readonly point: Uint8Array }
   | { readonly type: "Ed25519" | "X25519"; readonly key: Uint8Array };
 
 /** The hashes that a certificate can name. */
 export type HashName = "SHA-1" | "SHA-256" | "SHA-384" | "SHA-512";
 
-/** What an RSA-PSS key asks of its signatures. */
+/** The limits that an RSA-PSS key puts on its signatures. */
 export interface PssParameters {
   readonly hash: HashName;
   readonly mgfHash: HashName;
@@ -38,16 +41,16 @@ export type GeneralName =
   | { readonly type: "ip"; readonly value: string }
   | { readonly type: "directory"; readonly value: string; readonly der: Uint8Array }
   | { readonly type: "registeredId"; readonly value: string }
-  /** `value` is the DER of the name, for example of a Microsoft UPN. */
+  /** A name of another kind. `value` is its DER, for example for a Microsoft UPN. */
   | { readonly type: "other"; readonly oid: string; readonly value: Uint8Array }
   | { readonly type: "unsupported"; readonly der: Uint8Array };
 
 /** An extension as it is in the certificate, known or not. */
 export interface Extension {
   readonly oid: string;
-  /** Whether you must reject the certificate if you do not understand this extension. */
+  /** If `true`, reject the certificate when your code does not understand this extension. */
   readonly critical: boolean;
-  /** Its DER. */
+  /** The DER of the value of the extension. */
   readonly value: Uint8Array;
 }
 
@@ -61,7 +64,10 @@ export interface DistributionPoint {
   readonly crlIssuer?: readonly GeneralName[];
 }
 
-/** The extensions that are read into fields. Each is absent when the certificate does not have it. */
+/**
+ * The extensions that `parse` reads into fields. A field is absent when the certificate does not have the
+ * extension.
+ */
 export interface KnownExtensions {
   readonly keyUsage?: readonly KeyUsage[];
   /** OIDs, such as those in `X509.Purpose`. */
@@ -90,8 +96,8 @@ export interface KnownExtensions {
 }
 
 /**
- * What a certificate says. Nothing in it was verified: anyone can write one with any name. Its bytes may
- * share the memory of what you passed to `parse`.
+ * What a certificate says. `parse` verified none of it: anyone can write a certificate with any name. The byte
+ * fields can share memory with the input of `parse`.
  */
 export interface Certificate extends KnownExtensions {
   readonly version: 1 | 2 | 3;
@@ -101,28 +107,31 @@ export interface Certificate extends KnownExtensions {
   readonly issuer: string;
   /** Empty when the certificate only has a `subjectAltName`. */
   readonly subject: string;
-  /** The DER of the names, to compare them exactly. */
+  /** The DER of the issuer and subject names, to compare names exactly. */
   readonly issuerDer: Uint8Array;
   readonly subjectDer: Uint8Array;
   /** The first and the last valid second, in Unix seconds. */
   readonly notBefore: number;
   readonly notAfter: number;
   readonly signatureAlgorithm: string;
-  /** DER. */
+  /** The DER of the parameters of the signature algorithm. */
   readonly signatureParameters?: Uint8Array;
   readonly signature: Uint8Array;
-  /** The DER that was signed. */
+  /** The DER that the issuer signed. */
   readonly tbs: Uint8Array;
   readonly der: Uint8Array;
   readonly publicKeyAlgorithm: string;
   /** The DER of the public key, for `KeyFormat.decode(cert.spki, "spki", ...)`. */
   readonly spki: Uint8Array;
-  /** Absent for an algorithm that is not in `PublicKey`. */
+  /** Absent when the algorithm, curve or parameters of the key are not supported. */
   readonly publicKey?: PublicKey;
-  /** All of them, in order. */
+  /** All extensions, in certificate order. */
   readonly extensions: readonly Extension[];
   /** Critical extensions that were not read into a field. Reject the certificate unless you handle them. */
   readonly unhandledCritical: readonly string[];
-  /** Whether KeyUsage allows signing documents. It says nothing about dates or trust. */
+  /**
+   * Whether KeyUsage allows signing documents (`digitalSignature` or `nonRepudiation`). `true` also when the
+   * certificate has no KeyUsage. It says nothing about dates or trust.
+   */
   readonly canSign: boolean;
 }

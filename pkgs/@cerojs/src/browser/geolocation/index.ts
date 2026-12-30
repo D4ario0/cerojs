@@ -1,8 +1,9 @@
 /**
- * Where the device is.
+ * Get the location of the device, once or continuously.
  *
- * The browser asks the user the first time, so do it when they press something that needs it: someone who is
- * asked as the page opens says no, and that is remembered. It works only over HTTPS or on localhost.
+ * The browser asks the user for permission the first time. So request the location when the user presses a control
+ * that needs it. A user who sees the question when the page opens often refuses, and the browser remembers the
+ * refusal. Geolocation works only over HTTPS or on localhost.
  * @module
  */
 
@@ -11,21 +12,21 @@ import type * as Ref from "../../state/ref/index.ts";
 import { Result, type AsyncResult } from "../../result.ts";
 import { TaggedError } from "../../tagged-error.ts";
 
-/** The user said no, or the page is not allowed to ask. */
+/** The user refused to share the location, or the page is not allowed to ask. */
 export class LocationDenied
   extends /* @__PURE__ */ TaggedError("LocationDenied")<{ message: string }> {}
 
-/** The device does not know where it is, or the browser has no geolocation, as in a page without HTTPS. */
+/** The device cannot determine its location, or the browser has no geolocation, as on a page without HTTPS. */
 export class LocationUnavailable
   extends /* @__PURE__ */ TaggedError("LocationUnavailable")<{ message: string }> {}
 
-/** There was no answer within `timeout`. */
+/** The device gave no position within `timeout`. */
 export class LocationTimeout
   extends /* @__PURE__ */ TaggedError("LocationTimeout")<{ message: string }> {}
 
 export type LocationError = LocationDenied | LocationUnavailable | LocationTimeout;
 
-/** The browser waits forever by default. The time the user takes to answer does not count. */
+/** The browser waits forever by default. The time of the permission prompt does not count toward `timeout`. */
 const DEFAULTS: PositionOptions = { timeout: 10_000 };
 
 const failure = ({ code, message }: GeolocationPositionError): LocationError =>
@@ -39,9 +40,9 @@ const missing = () =>
   LocationUnavailable.make({ message: "This page has no geolocation. It needs HTTPS" });
 
 /**
- * Where the device is now.
+ * Get the current position of the device.
  *
- * @param options - Those of the browser. `timeout` is 10 seconds unless you set it.
+ * @param options - The browser `PositionOptions`. `timeout` defaults to 10 seconds.
  * @example
  * ```ts
  * import { locate } from "cerojs/browser/geolocation";
@@ -68,17 +69,17 @@ export const locate = (
     }),
   );
 
-/** Both are missing until the first answer. After a failure `position` is still the last one known. */
+/** Both fields are absent until the first answer. After a failure, `position` keeps the last known position. */
 export interface Tracked {
   readonly position?: GeolocationPosition;
   readonly error?: LocationError;
 }
 
 /**
- * Follow the device, as a `Ref`. It uses the battery only while someone listens. A failure does not end it:
- * `error` goes away with the next position.
+ * Follow the device position, as a `Ref`. The browser watches the position only while the `Ref` has a subscriber. A
+ * failure does not end the watch: the next position removes `error`.
  *
- * @example Svelte needs no hook, since what `watch` gives is a store. It stops with the component
+ * @example Svelte needs no hook, because `watch` returns a store. The watch stops with the component
  * ```svelte
  * <script lang="ts">
  *   import { watch } from "cerojs/browser/geolocation";
@@ -99,7 +100,7 @@ export const watch = (options?: PositionOptions): Ref.ReadonlyRef<Tracked> => {
     const update = (next: Tracked) => set((last = next));
     let id: number | undefined;
     let stopped = false;
-    // Not at once, so that a page made by a server is the same at first.
+    // Start later, so the first render in the page matches the server render.
     queueMicrotask(() => {
       if (stopped) return;
       if (!navigator.geolocation) return update({ error: missing() });

@@ -30,9 +30,9 @@ import { TaggedError } from "../../tagged-error.ts";
 export class TomlError
   extends /* @__PURE__ */ TaggedError("TomlError")<{
     message: string;
-    /** Line of the problem, from 1. 0 when there is none to point at. */
+    /** The line of the problem, counted from 1. 0 when the problem has no known position. */
     line: number;
-    /** Column of the problem, from 1. */
+    /** The column of the problem, counted from 1. 0 when the problem has no known position. */
     column: number;
     cause?: unknown;
   }> {}

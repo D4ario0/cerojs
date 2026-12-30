@@ -1,10 +1,10 @@
 /**
- * What JavaScript objects lack: copying some keys out of one, leaving some out, dropping empty values, and
- * comparing by content.
+ * Object functions that JavaScript lacks: `pick`, `omit`, `compact` (drop `null` and `undefined`) and `equals`
+ * (compare by content).
  *
- * Spread copies everything, and `===` compares references, so two equal configs are not equal. `pick` and
- * `omit` check their keys against the type, so a misspelled one does not compile. Every function returns a
- * new value and leaves its input alone.
+ * Spread copies every property, and `===` compares references, so two configs with the same content are not `===`.
+ * `pick` and `omit` check the keys against the object type, so a misspelled key does not compile. No function
+ * changes its input.
  *
  * @example
  * ```ts
@@ -18,7 +18,7 @@
  * @module
  */
 
-/** Copy the keys that are own properties of the object. A key that is not there is left out. */
+/** Copy the given keys that are own properties of the object. The copy omits keys that the object does not have. */
 export function pick<T extends object, K extends keyof T>(
   object: T,
   keys: readonly K[],
@@ -29,8 +29,8 @@ export function pick<T extends object, K extends keyof T>(
 }
 
 /**
- * Drop the keys whose value is `null` or `undefined`. `0`, `false`, `""` and `NaN` are kept. A key that may
- * be nullish becomes optional, with the value narrowed to what is left.
+ * Drop the keys whose value is `null` or `undefined`, at the top level only. `compact` keeps `0`, `false`, `""` and
+ * `NaN`. In the type, a key that may be `null` or `undefined` becomes optional, and its value type excludes both.
  */
 export function compact<T extends object>(object: T): Compact<T> {
   const out: Record<PropertyKey, unknown> = {};
@@ -55,7 +55,10 @@ type Compact<T> = {
   ]?: NonNullable<T[K]>;
 };
 
-/** Copy every own property except the given keys. The input is not changed. */
+/**
+ * Copy the own enumerable properties, except the given keys. The input is not changed. The copy is a plain object,
+ * so a copy of a class instance has no class and no prototype methods.
+ */
 export function omit<T extends object, K extends keyof T>(
   object: T,
   keys: readonly K[],
@@ -66,10 +69,18 @@ export function omit<T extends object, K extends keyof T>(
 }
 
 /**
- * Whether two values have the same content. Objects, arrays, `Map`, `Set`, `Date`, `RegExp`, errors and
- * byte arrays are compared inside, and a class instance only equals one of the same class. `NaN` equals
- * `NaN`. Keys of a `Map` and members of a `Set` are compared by identity, and only string keys of objects
- * count. Functions and other values are equal only if they are the same reference.
+ * Whether two values have the same content:
+ *
+ * - Objects, arrays, `Map`, `Set`, `Date`, `RegExp`, errors and byte arrays compare by content.
+ * - Two class instances are equal only if they have the same class.
+ * - `NaN` equals `NaN`.
+ * - `Map` keys and `Set` members compare by identity.
+ * - Only string keys of objects count.
+ * - Functions are equal only if they are the same reference.
+ *
+ * Do not use `equals` for objects that keep data in private or internal fields, such as `URL` or `Temporal`
+ * values. `equals` cannot see those fields, so two different values can be equal. Compare their text instead. For
+ * errors, `equals` compares name, message and enumerable properties. So it ignores the `cause` of `new Error`.
  */
 export function equals(a: unknown, b: unknown): boolean {
   return same(a, b, new Map());

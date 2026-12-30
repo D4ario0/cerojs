@@ -1,12 +1,12 @@
 /**
- * Show the camera in a `<video>`, and turn its torch on.
+ * Show the camera in a `<video>`, and control its torch.
  *
- * Showing a camera is easy, and keeping it alive is not. The user locks the phone, answers a message and comes
- * back to a black picture, above all on iPhones. This one comes back by itself. It keeps the camera meanwhile,
- * since Safari forgets the permission about a minute after a page lets it go.
+ * A camera picture can turn black after the user locks the phone or switches to another app, mostly on iPhones.
+ * `camera` restores the picture when the user returns. It keeps the camera open while the page is hidden, because
+ * Safari forgets the permission about a minute after a page releases the camera.
  *
- * The browser asks the user the first time. It works only over HTTPS or on localhost. To read codes from the
- * picture, give `frames` to a reader of `cerojs/qr` or `cerojs/barcode`.
+ * The browser asks the user for permission the first time. The camera works only over HTTPS or on localhost. To read
+ * codes from the picture, pass each image from `frames` to a reader of `cerojs/qr` or `cerojs/barcode`.
  * @module
  */
 
@@ -17,65 +17,70 @@ import { TaggedError } from "../../tagged-error.ts";
 import { query } from "../permissions/index.ts";
 
 /**
- * The user said no, or the page is not allowed to ask. Safari asks again only if `start` is called from a
- * tap, so give them a button to retry.
+ * The user refused the camera, or the page is not allowed to ask. Safari asks again only if a tap calls `start`, so
+ * give the user a button to retry.
  */
 export class CameraDenied
   extends /* @__PURE__ */ TaggedError("CameraDenied")<{ cause: unknown; message: string }> {}
 
-/** The device has no camera. */
+/** The browser found no camera, or no camera that meets the request. */
 export class CameraNotFound
   extends /* @__PURE__ */ TaggedError("CameraNotFound")<{ cause: unknown; message: string }> {}
 
-/** There is a camera and it does not work: another app has it, it was unplugged, or the page has no HTTPS. */
+/** The camera does not work: another app uses it, someone unplugged it, or the page is not on HTTPS. */
 export class CameraUnavailable
   extends /* @__PURE__ */ TaggedError("CameraUnavailable")<{ cause: unknown; message: string }> {}
 
 /**
- * The browser refused at once, without asking the user. iPhones do this to an app of the home screen after it
- * opened a link, until it is closed. Trying again does not help: ask them to close the app and open it.
+ * The browser refused immediately, without asking the user. An iPhone does this to a Home Screen web app after the
+ * app opened a link. A retry does not help: ask the user to close the app and open it again.
  */
 export class CameraBlocked
   extends /* @__PURE__ */ TaggedError("CameraBlocked")<{ cause: unknown; message: string }> {}
 
-/** The camera has no torch, or did not change it. */
+/** The camera is off or has no torch, or the torch did not change. */
 export class TorchError
   extends /* @__PURE__ */ TaggedError("TorchError")<{ cause: unknown; message: string }> {}
 
 export type CameraError = CameraDenied | CameraBlocked | CameraNotFound | CameraUnavailable;
 
-/** Which camera, and the size to aim for. */
+/** The camera to use, and the preferred picture size. */
 export interface CameraOptions {
-  /** The camera at the back, which is the default, or the one that faces the user. */
+  /** `"environment"` (default) is the back camera. `"user"` is the camera that faces the user. */
   readonly facing?: "environment" | "user";
-  /** One of {@link devices}. If it is gone, `facing` decides. */
+  /** The `deviceId` of a camera from {@link devices}. If that camera is gone, `facing` decides. */
   readonly deviceId?: string;
-  /** The size to aim for. Default: 1280 by 720. */
+  /** The preferred width in pixels. Default: 1280. */
   readonly width?: number;
+  /** The preferred height in pixels. Default: 720. */
   readonly height?: number;
 }
 
-/** What the camera is doing. */
+/** The current state of the camera. */
 export interface CameraState {
   readonly status: "off" | "starting" | "on";
-  /** While it is on. */
+  /** The video stream, present while `status` is `"on"`. */
   readonly stream?: MediaStream;
-  /** Whether the torch is lit. It is `undefined` when there is none, as on most computers. */
+  /** Whether the torch is lit. `undefined` while the camera is not on, or without a torch, as on most computers. */
   readonly torch?: boolean;
-  /** Why it is off, if it was not you. */
+  /** The failure that turned the camera off. Absent after `stop`. */
   readonly error?: CameraError;
 }
 
-/** A camera, with its state and its controls. */
+/** A camera, with its state and controls. */
 export interface Camera {
   readonly state: Ref.ReadonlyRef<CameraState>;
   /**
-   * Show the camera in a video. Starting again lets go of the camera and asks for it anew, with the new
-   * options. If you stop it meanwhile, it is an `Ok`.
+   * Show the camera in a video. A second `start` releases the camera and requests it again with the new options.
+   * If you call `stop` or `start` before this call finishes, this call returns `Ok`.
    */
   start(video: HTMLVideoElement, options?: CameraOptions): AsyncResult<void, CameraError>;
-  /** Turn it off, and its light with it. */
+  /** Turn the camera and its torch off. */
   stop(): void;
+  /**
+   * Turn the torch on or off. It fails with `TorchError` while the camera is off, when the camera has no torch, or
+   * when the torch does not change.
+   */
   setTorch(on: boolean): AsyncResult<void, TorchError>;
 }
 
@@ -108,7 +113,7 @@ const shown = (): Promise<void> =>
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** A person takes longer than this to answer, and Safari to repeat an answer it remembers. */
+/** A refusal faster than this did not come from a person or from a permission that Safari remembers. */
 const TOO_FAST_TO_ASK_MS = 100;
 
 async function request(video: MediaTrackConstraints): Promise<Result<MediaStream, CameraError>> {
@@ -145,11 +150,11 @@ async function open({
   return request({ ...size, facingMode: { ideal: facing } });
 }
 
-/** The camera can still be busy for a moment, with another app or with the lock screen. */
+/** Delays between retries, because another app or the lock screen can keep the camera busy for a moment. */
 const WAITS_MS = [300, 1_000];
 const PASSING = new Set(["NotReadableError", "AbortError", "InvalidStateError"]);
 
-/** Open it, with patience. `wanted` tells whether someone still waits for it. */
+/** Open the camera, with retries. `wanted` tells whether a caller still waits for the camera. */
 async function openPatiently(
   options: CameraOptions,
   wanted: () => boolean,
@@ -158,7 +163,7 @@ async function openPatiently(
     const opened = await open(options);
     if (opened.ok || !wanted()) return opened;
     if (hidden()) {
-      await shown(); // the phone was locked while it opened, which says nothing about the camera
+      await shown(); // the phone locked during the request, so the failure says nothing about the camera
       if (!wanted()) return opened;
       continue;
     }
@@ -169,7 +174,7 @@ async function openPatiently(
   }
 }
 
-/** Whether a new picture arrives in time. A frozen camera looks alive in every other way. */
+/** Whether a new picture arrives in time. A frozen camera shows no other sign of the freeze. */
 const showsPicture = (
   video: HTMLVideoElement,
   track: MediaStreamTrack,
@@ -200,7 +205,7 @@ function hasTorch(track: MediaStreamTrack): boolean {
 }
 
 /**
- * A camera, off until you start it.
+ * Make a camera object. The camera is off until you call `start`.
  *
  * @example
  * ```ts
@@ -219,7 +224,7 @@ function hasTorch(track: MediaStreamTrack): boolean {
  * back.stop();
  * ```
  *
- * @example Svelte needs no hook, since `state` is a store. Give it another name, as `$state` is a rune
+ * @example Svelte needs no hook, because `state` is a store. Rename `state`, because `$state` is a rune
  * ```svelte
  * <script lang="ts">
  *   import { onMount } from "svelte";
@@ -246,10 +251,10 @@ function hasTorch(track: MediaStreamTrack): boolean {
  */
 export function camera(): Camera {
   const state = Ref.make<CameraState>({ status: "off" });
-  let turn = 0; // goes up with each start and stop, so that an older one knows it is over
+  let turn = 0; // increases with each start and stop, so an older call knows that it is outdated
   let session: { readonly video: HTMLVideoElement; readonly options: CameraOptions } | undefined;
   let close = () => {};
-  let light = false; // what the user wants of the torch, to put it back
+  let light = false; // the torch setting of the user, to restore it
   let resuming = false;
 
   function end(error?: CameraError): void {
@@ -305,7 +310,7 @@ export function camera(): Camera {
       // Safari 27 paints a second stream too small if the first is still there.
       if (video.srcObject === stream) video.srcObject = null;
     };
-    // Without these two, iPhones do not play it, or do it in full screen.
+    // Without `muted` and `playsInline`, iPhones do not play the video, or play it in full screen.
     video.muted = true;
     video.playsInline = true;
     video.srcObject = stream;
@@ -318,7 +323,7 @@ export function camera(): Camera {
 
     const track = stream.getVideoTracks()[0]!;
     const since = performance.now();
-    // The system took it: a call, a locked screen, a cable, or a permission taken back. Not when we stop it.
+    // The system ended the track: a call, a locked screen, a cable or a revoked permission. Our own stop does not.
     track.addEventListener("ended", () => {
       if (!current() || hidden()) return; // `resume` sees it when the page is back
       if (performance.now() - since < 2_000) end(unavailable("it stops as soon as it starts"));
@@ -331,7 +336,7 @@ export function camera(): Camera {
     return Result.ok();
   }
 
-  /** The page is back. Try what needs no permission first, and open the camera again only if it is dead. */
+  /** The page is visible again. First restart playback, which needs no permission. Reopen only a dead camera. */
   async function resume(): Promise<void> {
     const { status, stream, torch } = state.get();
     if (hidden() || resuming || status !== "on" || !session || !stream) return;
@@ -341,7 +346,7 @@ export function camera(): Camera {
     resuming = true;
     try {
       if (track.readyState === "live") {
-        // Safari can leave it black while everything says that it works. This is what brings it back.
+        // Safari can leave the video black while the track looks fine. Reassigning `srcObject` restores the picture.
         video.srcObject = null;
         video.srcObject = stream;
         void Result.try(async () => video.play(), unavailable);
@@ -383,7 +388,7 @@ export function camera(): Camera {
       if (mine !== turn) return Result.ok();
       if (!changed.ok) return changed;
       light = on;
-      // Some browsers leave it lit, and only closing the camera turns it off.
+      // Some browsers leave the torch lit, and only a camera restart turns the torch off.
       if (!on && (track.getSettings() as { torch?: boolean }).torch === true)
         return (await run(video, options)).mapError(failed);
       state.set({ ...state.get(), torch: on });
@@ -396,7 +401,10 @@ export function camera(): Camera {
 const shine = (track: MediaStreamTrack, on: boolean): Promise<void> =>
   track.applyConstraints({ advanced: [{ torch: on } as MediaTrackConstraintSet] });
 
-/** The cameras there are, for the user to choose. They have no `label` until the camera was allowed once. */
+/**
+ * List the cameras, so the user can choose one. The cameras have no `label` until the user allows camera access
+ * once. A page without HTTPS, or a browser that refuses, gives a `CameraUnavailable`.
+ */
 export const devices = (): AsyncResult<MediaDeviceInfo[], CameraUnavailable> =>
   Result.try(
     async () =>

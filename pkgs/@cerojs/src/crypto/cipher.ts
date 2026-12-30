@@ -1,8 +1,8 @@
 /**
- * AES-CBC and AES-CTR, for protocols and files that ask for them.
+ * AES-CBC and AES-CTR, for protocols and files that require them.
  *
- * They do not detect changes, so for anything of your own use `Aead`. Authenticate the `iv` and the
- * ciphertext, with `Mac`, and verify that before you decrypt.
+ * These modes do not detect changes to the data. For your own data, use `Aead`. If you must use `Cipher`,
+ * authenticate the `iv` and the ciphertext with `Mac`. Verify the tag before you decrypt.
  *
  * @example
  * ```ts
@@ -31,19 +31,28 @@ import { Result, type AsyncResult } from "../result.ts";
 import { DecryptionFailed, type CryptoError } from "./errors.ts";
 import * as WebCrypto from "./web-crypto.ts";
 
-/** The two modes. CBC works in blocks and CTR does not, so its ciphertext is as long as the data. */
+/**
+ * The two modes. CBC pads the data to whole blocks of 16 bytes. CTR does not, so a CTR ciphertext has the same
+ * length as the data.
+ */
 export type Algorithm = "AES-CTR" | "AES-CBC";
 
-/** The `iv` that both sides need. */
+/** The options of `encrypt` and `decrypt`. */
 export interface Options {
-  /** 16 bytes: random ones for CBC, and for CTR a first counter never used before with the key. */
+  /**
+   * 16 bytes, the same for `encrypt` and `decrypt`. For CBC, use new random bytes for each message. For CTR,
+   * never use a counter block twice with the same key.
+   */
   readonly iv: Uint8Array;
-  /** How many bits at the end of `iv` count the blocks in CTR, from 1 to 128. 64 by default. */
+  /**
+   * For CTR only: the number of bits at the end of `iv` that form the block counter, from 1 to 128. 64 by
+   * default.
+   */
   readonly counterLength?: number;
   readonly provider?: Crypto;
 }
 
-/** Make a key for one mode, of 256 bits by default. */
+/** Make a key for the mode `algorithm`, of 256 bits by default. */
 export const generateKey = (
   algorithm: Algorithm,
   options: AesOptions = {},
@@ -74,7 +83,11 @@ const parameters = (
       : { name, counter: input(iv), length: counterLength };
   });
 
-/** Encrypt with the mode of the key. CBC adds PKCS#7 padding. */
+/**
+ * Encrypt with the mode of the key. CBC adds PKCS#7 padding. The result contains no tag and no `iv`, so keep
+ * the `iv`, and authenticate the `iv` and the result. An `iv` that is not 16 bytes, or a key for another
+ * algorithm, is a `CryptoError`.
+ */
 export const encrypt = (
   data: string | Uint8Array,
   key: CryptoKey,
@@ -93,8 +106,11 @@ export const encrypt = (
   });
 
 /**
- * Decrypt with the mode of the key. Success does not prove that the data is the original: CTR never
- * notices a change, and CBC only when it breaks the padding.
+ * Decrypt with the mode of the key. A successful result does not prove that the data is the original. CTR never
+ * detects a change. CBC detects a change only when the change breaks the padding. Verify a `Mac` first.
+ *
+ * A `DecryptionFailed` means that CBC padding or ciphertext length is wrong, or that the `iv` is not 16 bytes.
+ * A wrong key can also give an `Ok` with random bytes.
  */
 export const decrypt = /* @__PURE__ */ Result.fn("Cipher.decrypt")(async function* (
   data: Uint8Array,

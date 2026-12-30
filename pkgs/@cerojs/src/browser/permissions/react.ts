@@ -6,8 +6,8 @@ import { useValue } from "../../state/ref/react.ts";
 import { watch, type Name } from "./index.ts";
 
 /**
- * What the user allowed, kept up to date: `"granted"`, `"denied"` or `"prompt"`. It is `undefined` until the
- * browser answers, and stays so if it does not say. It never asks the user.
+ * The permission state, kept up to date: `"granted"`, `"denied"` or `"prompt"`. The value is `undefined` until the
+ * browser answers, and stays `undefined` if the browser cannot report the state. The hook never prompts the user.
  *
  * @example
  * ```tsx

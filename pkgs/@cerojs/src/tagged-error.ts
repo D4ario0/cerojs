@@ -1,8 +1,9 @@
 /**
  * Native errors with literal tags and readonly payloads.
- * Every error is yieldable: `yield* error` inside `Result.gen` stops with it as the failure.
+ *
+ * You can use `yield*` on every error: inside `Result.gen`, `yield* error` stops with the error as the failure.
  * Outside a generator, `return Missing.fail({ id })` returns the failed `Result`.
- * Use `Panic` for defects outside the expected failure channel.
+ * Use `Panic` for defects, which are not expected failures.
  *
  * @example
  * ```ts
@@ -31,7 +32,7 @@ export { matchError };
 
 type Failure<E> = { error: E; async: false };
 
-/** Native error behavior: payload fields, serialization and `yield*`. */
+/** The behavior of every tagged error: payload fields, serialization and `yield*`. */
 class ErrorBase extends Error {
   /** The supplied message, or an empty string when omitted. */
   declare readonly message: string;
@@ -45,8 +46,8 @@ class ErrorBase extends Error {
   }
 
   /**
-   * Create an error of this class. The same as `new`, and reads better after `yield*`. Call it on
-   * the class: `error => Missing.make(error)`, not a detached `Missing.make`.
+   * Create an error of this class. `make` does the same as `new`, and reads better after `yield*`. Call `make` on
+   * the class: `error => Missing.make(error)`. Do not pass `Missing.make` alone as a callback.
    */
   static make<A extends unknown[], T extends ErrorBase>(
     this: new (...args: A) => T,
@@ -76,11 +77,11 @@ class ErrorBase extends Error {
   }
 
   /**
-   * Return the payload, tag, name, message, stack and cause for `JSON.stringify`, so any logger
-   * or `JSON.stringify(error)` keeps the tag and fields. An Error cause is serialized the same
-   * way down the chain, keeping a tagged cause's `_tag` and payload. A cause that repeats in the
-   * chain becomes `"[Circular]"`. Other causes pass through unchanged. Do not put
-   * secrets in an error: every field is serialized.
+   * Return the payload, tag, name, message, stack and cause for `JSON.stringify`. So a logger that calls
+   * `JSON.stringify(error)` keeps the tag and fields. `toJSON` serializes each `Error` in the cause chain the same
+   * way, and keeps the `_tag` and payload of a tagged cause. An error that repeats in the chain becomes
+   * `"[Circular]"`. A cause that is not an `Error` stays unchanged. Do not put secrets in an error: `toJSON`
+   * serializes every field.
    */
   toJSON(): Record<string, unknown> {
     return errorToJSON(this);
@@ -102,7 +103,7 @@ export type ValidProps<P, Base> = {
         : unknown;
 };
 
-/** Shared native Error behavior inherited by every class created with {@link TaggedError}. */
+/** The base class of every class created with {@link TaggedError}. */
 class TaggedErrorBase<Tag extends string = string> extends ErrorBase {
   /** The literal discriminant used by `match` and {@link matchError}. */
   readonly _tag: Tag;
@@ -122,11 +123,11 @@ class TaggedErrorBase<Tag extends string = string> extends ErrorBase {
   }
 
   /**
-   * Run the case for this error's tag. TypeScript requires a case for every variant, or `Unknown`
-   * for the ones you do not name, which receives an {@link Unknown} with this error as its `cause`.
-   * Exceptions thrown by a case are not caught.
+   * Run the case for this error's tag. TypeScript requires a case for every tag, or an `Unknown` case. The
+   * `Unknown` case handles the tags without a case. It receives an {@link Unknown} with this error as its `cause`.
+   * `match` does not catch exceptions from a case.
    *
-   * @throws `TypeError` if an untyped error reaches it without a case.
+   * @throws `TypeError` if an error has no case, which only happens in code without types.
    */
   match<This extends TaggedErrorBase, C extends Cases<never, This>>(
     this: This,
@@ -175,7 +176,7 @@ export interface TaggedErrorClass<Tag extends string> {
   is: typeof TaggedErrorBase.is;
 }
 
-/** `match` uses these names for success and for failures without a case. */
+/** `match` uses `Ok` for success, and `Unknown` for failures without a case. */
 type NotReserved<Tag> = Tag extends "Ok" | "Unknown" ? never : unknown;
 
 function makeTaggedError<Tag extends string>(tag: Tag & NotReserved<Tag>): TaggedErrorClass<Tag> {
@@ -189,8 +190,20 @@ function makeTaggedError<Tag extends string>(tag: Tag & NotReserved<Tag>): Tagge
 }
 
 /**
- * Check whether a value inherits from a tagged error class.
- * A plain object with a matching `_tag` fails this check. Also available as `TaggedError.is`.
+ * Whether a value is an instance of any class made with `TaggedError`, also from another copy of cerojs in the same
+ * bundle. In a `catch`, or for an unknown value, call `isTaggedError` before you read `_tag`.
+ *
+ * A plain object with a `_tag` is not a tagged error. To test for one class, use `Missing.is(value)`. You can also
+ * call `isTaggedError` as `TaggedError.is`.
+ *
+ * @example
+ * ```ts
+ * import { isTaggedError } from "cerojs";
+ *
+ * function describe(thrown: unknown) {
+ *   return isTaggedError(thrown) ? `${thrown._tag}: ${thrown.message}` : "Unexpected";
+ * }
+ * ```
  *
  * @category inspection
  */
@@ -199,20 +212,22 @@ export function isTaggedError(value: unknown): value is AnyTaggedError {
 }
 
 /**
- * A class for one way to fail: a native `Error` with a name and typed fields.
+ * Create a class for one kind of failure: a native `Error` with a name and typed fields.
  *
- * `new Error("Upgrade needed")` says it to a person. This says it to the compiler too: which failure it is, in
- * `_tag`, and what its handler needs, in fields. That is how `match` can ask for each one.
+ * The message of `new Error("Upgrade needed")` informs only a person. A tagged error also informs the compiler:
+ * `_tag` names the failure, and typed fields hold the data for the handler. So `match` can require a case for each
+ * failure.
  *
  * @param tag - A distinct name for this failure variant. Also used as the error's `name`.
  * @returns A class to extend with an optional payload type.
  *
  * @remarks
  * In a generator, stop with `return yield* Missing.make({ id })`. In a plain function, `return Missing.fail({ id })`
- * gives the failed `Result`, and `Result.fn` around it keeps the type in one piece. For an error you already have, use `Result.error(error)`.
+ * returns the failed `Result`. Wrap the function in `Result.fn` to get one `Result` type. For an error that already
+ * exists, use `Result.error(error)`.
  *
  * Declare `message` and `cause` in the payload to populate the native Error fields.
- * The tags `Ok` and `Unknown` are reserved for `match`. Keys such as `_tag`, `name`, `match` and `toJSON` are reserved.
+ * `match` reserves the tags `Ok` and `Unknown`. The class reserves keys such as `_tag`, `name`, `match` and `toJSON`.
  * Use `TaggedError.is(value)` for any tagged error and `Missing.is(value)` for one class.
  *
  * @throws The returned constructor throws `TypeError` if a payload field conflicts with a reserved property.
@@ -242,8 +257,8 @@ export function isTaggedError(value: unknown): value is AnyTaggedError {
 export const TaggedError = /* @__PURE__ */ Object.assign(makeTaggedError, { is: isTaggedError });
 
 /**
- * A failure nobody named. `match` creates one for its `Unknown` case, and you can create one for a
- * thrown value you cannot classify: `Unknown.make({ cause })`. The original is in `cause`.
+ * A failure without a name of its own. `match` creates an `Unknown` for its `Unknown` case. You can also create one
+ * for a thrown value that you cannot classify: `Unknown.make({ cause })`. The original value is in `cause`.
  *
  * @example
  * ```ts
@@ -270,7 +285,7 @@ export class Unknown<Cause = unknown>
     cause: unknown;
   }>
 {
-  /** The error that had no case of its own. */
+  /** The original error or thrown value. */
   declare readonly cause: Cause;
 }
 
@@ -301,13 +316,18 @@ export function matchFailure(error: unknown, cases: object): unknown {
 }
 
 /**
- * What arrived is not a serialized result, or its error is of a class that is not in the list. The two sides
- * disagree, for example during a deploy, when one of them is already the new version.
+ * `Result.deserialize` could not rebuild the result. There are three causes:
+ *
+ * - The data is not a serialized result.
+ * - The class of its error is not in the list that you passed.
+ * - The error class rejects the fields.
+ *
+ * The first two usually mean that the two sides disagree, for example during a deploy.
  */
 export class DeserializeError
   extends /* @__PURE__ */ TaggedError("DeserializeError")<{
     message: string;
-    /** The `_tag` that has no class, if there is one. */
+    /** The `_tag` of the error in the data. `undefined` when the data is not a serialized result. */
     tag: string | undefined;
     cause?: unknown;
   }> {}
